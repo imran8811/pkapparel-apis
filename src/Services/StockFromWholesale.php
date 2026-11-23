@@ -19,9 +19,10 @@ use Throwable;
 
 /**
  * Copies the wholesale shop's styles for men (and for boys, should it have any) into the stock (owner requests
- * 2026-11-09 for the jeans, 2026-11-18 for the cotton pants): the styles of every product type a stock category has the
- * specs of, each into the men's or boys' department and the first such category in staff order (jeans pants into
- * Jeans, chino pants into Cotton pants). Types no stock category has (cargo trousers…) are not offered.
+ * 2026-11-09 for the jeans, 2026-11-18 for the cotton pants): the styles of every kind (ProductTypes) a stock category
+ * has the specs of, each into the men's or boys' department and the first such category in staff order (jeans pants
+ * into Jeans, chino pants into Cotton pants). A wholesale style's kind is its category's, so a new wholesale category
+ * of jeans is copied into Jeans too. Kinds no stock category has (cargo trousers…) are not offered.
  * Every stock listing is one color with its own details, so each wholesale color becomes a listing of its own, at
  * {style}-{color}: the style's name, style no., specs (with the color's own fabric details), the set (the wholesale
  * waist sizes, PCS_PER_SIZE pieces of each), the color and its photos. From then on a copy is separate from the
@@ -102,8 +103,8 @@ final class StockFromWholesale
      */
     private function plans(?array $colorIds): array
     {
-        // Where the copies go: for each product type a stock category has the specs of, the first such category (in
-        // staff order). Only these types are offered.
+        // Where the copies go: for each kind a stock category has the specs of (its product_type), the first such
+        // category (in staff order). Only wholesale styles of these kinds are offered.
         $categories = [];
         foreach ($this->categories->all() as $category) {
             $categories[(string) $category['product_type']] ??= $category;
@@ -113,7 +114,7 @@ final class StockFromWholesale
         }
         $types = array_keys($categories);
         $typeList = implode(', ', array_fill(0, count($types), '?'));
-        $where = "p.product_type IN ({$typeList}) AND p.segment IN ('men', 'boys') AND p.status <> 'archived'";
+        $where = "k.kind IN ({$typeList}) AND p.segment IN ('men', 'boys') AND p.status <> 'archived'";
         $params = $types;
         if ($colorIds !== null) {
             $where .= ' AND c.id IN (' . implode(', ', array_fill(0, count($colorIds), '?')) . ')';
@@ -122,7 +123,8 @@ final class StockFromWholesale
         // By the category they go in (in staff order: $types follows it), then the newest styles first.
         $rows = $this->db->fetchAll(
             "SELECT p.id AS product_id, c.id AS color_id FROM products p JOIN product_colors c ON c.product_id = p.id
-             WHERE {$where} ORDER BY FIELD(p.product_type, {$typeList}), " . Product::NEWEST . ', c.sort_order, c.id',
+             JOIN shop_categories k ON k.slug = p.product_type
+             WHERE {$where} ORDER BY FIELD(k.kind, {$typeList}), " . Product::NEWEST . ', c.sort_order, c.id',
             [...$params, ...$types],
         );
         $productIds = array_values(array_unique(array_map(static fn (array $row): int => (int) $row['product_id'], $rows)));
@@ -167,7 +169,7 @@ final class StockFromWholesale
     private function plan(array $shared, array $color, array $target): array
     {
         $product = $shared['product'];
-        $category = $target['categories'][(string) $product['product_type']];
+        $category = $target['categories'][(string) $product['kind']];
         $name = (string) $product['name'];
         $segment = $product['segment'] === 'boys' || preg_match('/\bboys?\b/i', $name) === 1 ? 'boys' : 'men';
         $slug = self::slug((string) $product['slug'], (string) $color['slug']);
@@ -254,8 +256,9 @@ final class StockFromWholesale
             'slug' => $plan['style']['slug'],
             'style_no' => $plan['product']['style_no'],
             'wholesale_status' => $plan['product']['status'],
-            // The wholesale type (jeans-pant, chino-pant…): its stock category has its specs.
-            'product_type' => $plan['product']['product_type'],
+            // The kind of the wholesale style (jeans-pant, chino-pant…) and its name: its stock category has its specs.
+            'product_type' => $plan['product']['kind'],
+            'product_type_name' => ProductTypes::label((string) $plan['product']['kind']),
             'segment' => $plan['style']['segment'],
             'category' => $plan['style']['category'],
             'department_name' => $plan['department_name'],

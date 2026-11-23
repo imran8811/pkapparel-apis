@@ -13,7 +13,12 @@ use App\Core\Database;
  */
 final class Redirect
 {
-    public const SOURCES = ['staff' => 'Added by staff', 'style' => 'Style address changed', 'post' => 'Post address changed'];
+    public const SOURCES = [
+        'staff' => 'Added by staff',
+        'style' => 'Style address changed',
+        'post' => 'Post address changed',
+        'shop' => 'Shop page removed',
+    ];
 
     public function __construct(private readonly Database $db)
     {

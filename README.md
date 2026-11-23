@@ -48,8 +48,9 @@ All of these run from this folder.
 - **New migrations:** in phpMyAdmin, open the database, then *Import* each new file from `database/migrations`, in number order.
   - If the database has a `schema_migrations` table, record each one on the *SQL* tab, so `bin/migrate.php` never applies it twice: `INSERT IGNORE INTO schema_migrations (version) VALUES ('0025_product_range');` (the file name without `.sql`).
   - Upload the new API files and import their migration together: the new code reads the new columns.
-  - `0026_stock`, `0027_stock_orders`, `0028_single_color_stock`, `0029_stock_piece_price`, `0032_stock_departments_categories`, `0033_style_no_in_web_addresses`, `0034_quotations`, `0035_quotation_style_shipping` and `0036_wholesale_without_sets` only change what is missing, so importing them again is safe, for example after an import that stopped with an error.
+  - `0026_stock`, `0027_stock_orders`, `0028_single_color_stock`, `0029_stock_piece_price`, `0032_stock_departments_categories`, `0033_style_no_in_web_addresses`, `0034_quotations`, `0035_quotation_style_shipping`, `0036_wholesale_without_sets` and `0037_shop_departments_categories` only change what is missing, so importing them again is safe, for example after an import that stopped with an error.
   - `0036_wholesale_without_sets` removes a column the old code still saves: upload the new API files first, then import it.
+  - `0037_shop_departments_categories`: upload the new API files and import it, then redeploy the website. The new website reads the shop's departments and categories from the API (`/v1/shop/sections`), so it needs the new API; the old website keeps working with the new API meanwhile.
   - `0033_style_no_in_web_addresses` adds the style no. to the end of existing web addresses (`mens-slim-jeans` → `mens-slim-jeans-1051`; shown ones keep their old address as a redirect). Before importing it, run the preview query written at the top of the file on the *SQL* tab: it lists every address that will change and changes nothing. After importing it, redeploy the website.
 - **Refreshing the website's cache:** a new website deployment rebuilds every page from the API, so it shows the new data. Vercel's *Redeploy* does the same when the website code has not changed.
 - **Any other `php bin/…` command** can run from cPanel's *Cron Jobs*: add a job for the next minute, wait for it, then delete it.
@@ -81,7 +82,7 @@ php bin/create-staff.php --name="Your Name" --email=you@example.com --role=admin
 | Role | Can use |
 |---|---|
 | `admin` | everything: the only role that confirms, rejects or records payments; company settings, bank details and staff accounts |
-| `editor` | website content: blog, pages, FAQs, reviews, certificates, factory, shop styles, size charts and shop category texts |
+| `editor` | website content: blog, pages, FAQs, reviews, certificates, factory, shop styles, the shop's departments and categories, size charts and shop category texts |
 | `sales` | orders (every step except payments), the payment queue (read only), customers, inquiries, shipping rates and add-ons |
 | `production` | orders: production stages, photos and notes |
 
@@ -99,6 +100,10 @@ php bin/create-staff.php --name="Your Name" --email=you@example.com --role=admin
   - Never edit one that has been applied anywhere; add a new one.
   - SQL must work on both MySQL 8 and MariaDB 10.4.
 - **Rich text** (posts, pages, shop texts) is cleaned by `App\Core\HtmlSanitizer` before it is stored.
+- **The wholesale shop's departments and categories** (Men, Women…; Jeans pants, T-shirts…) are kept by staff in *Shop categories* (owner request 2026-11-23; `ShopDepartment`, `ShopCategory`), like the stock's.
+  - A department sells a category when it has a page for it (a row of `categories`, whose text staff edit under *Category texts*). Adding one adds its pages with a first text; removing one removes them, and their addresses redirect to the page above (`ShopSections`).
+  - A category's styles have the specs and sizes of its `kind` (`ProductTypes::KINDS`): a new category borrows one, e.g. cargo shorts with the details of jeans shorts. The nine categories the shop started with are each their own kind.
+  - Slugs are part of the shop's addresses (`/wholesale-shop/{department}/{category}`), so they never change. One with styles cannot be deleted, nor the last one, nor a department that is the only one selling a category.
 - **Web addresses** of wholesale styles and stock listings are made from the name, then the style no. (`Text::styleSlug()`, e.g. `men-s-sky-blue-stretch-jeans-1051`; owner request 2026-11-17) when staff leave the address empty; a stock listing's is numbered when another one has it. The admin forms show the same address while the name and style no. are typed (the website's `lib/slug.ts`).
 - **Logins** are random tokens. Only their SHA-256 hash is stored (`auth_tokens`), and login is rate-limited. Staff sessions last 7 days, buyer sessions 30 days.
 - **After each admin change**, `App\Services\WebRevalidator` calls the website's `POST /api/revalidate` with the matching cache tags, so the website shows the change at once.

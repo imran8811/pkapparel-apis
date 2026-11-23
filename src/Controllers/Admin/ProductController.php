@@ -15,9 +15,13 @@ use App\Core\Validator;
 use App\Models\Product;
 use App\Models\ProductColor;
 use App\Models\ProductTypes;
+use App\Models\ShopCategory;
+use App\Models\ShopDepartment;
+use App\Models\ShopPage;
 use App\Models\SizeChart;
 use App\Services\ImageStore;
 use App\Services\Redirects;
+use App\Services\ShopSections;
 use App\Services\WebRevalidator;
 
 /** Styles in the wholesale shop (admin and editor). Colors and their photos are saved by ProductColorController. */
@@ -32,6 +36,10 @@ final class ProductController extends AdminController
         private readonly Redirects $redirects,
         private readonly ImageStore $images,
         private readonly Database $db,
+        private readonly ShopDepartment $departments,
+        private readonly ShopCategory $categories,
+        private readonly ShopPage $pages,
+        private readonly ShopSections $sections,
     ) {
     }
 
@@ -66,12 +74,15 @@ final class ProductController extends AdminController
         return Response::data($items, self::paginationMeta($page, $perPage, $result['total']) + ['counts' => $this->products->countByStatus()]);
     }
 
-    /** GET /v1/admin/product-types: segments, size systems and the specs of each type (for the style, size chart and add-on forms). */
+    /**
+     * GET /v1/admin/product-types: the size systems, the kinds with their specs (`types`), and the shop's departments and
+     * categories (each with its kind and the departments that sell it), for the style, size chart, add-on and stock forms.
+     */
     public function types(Request $request): Response
     {
         $this->authorize($request, 'editor', 'sales');
 
-        return Response::data(ProductTypes::describe());
+        return Response::data(ProductTypes::describe() + $this->sections->describe());
     }
 
     /** GET /v1/admin/products/{id}: the style with all its colors, photos and price tiers. */
@@ -224,8 +235,8 @@ final class ProductController extends AdminController
             'name' => 'required|string|min:3|max:200',
             'slug' => 'nullable|slug|max:190',
             'style_no' => 'nullable|string|max:40',
-            'segment' => 'required|in:' . implode(',', ProductTypes::SEGMENTS),
-            'product_type' => 'required|in:' . implode(',', ProductTypes::slugs()),
+            'segment' => 'required|in:' . implode(',', $this->departments->slugs()),
+            'product_type' => 'required|in:' . implode(',', $this->categories->slugs()),
             'specs' => 'nullable|array',
             'description_html' => 'nullable|string|max:200000',
             'features' => 'nullable|array|max:12',
@@ -261,13 +272,15 @@ final class ProductController extends AdminController
         if ($this->products->slugExists($data['slug'], $id)) {
             throw new ValidationException(['slug' => 'Another style already uses this web address.']);
         }
-        $type = $data['product_type'];
-        if (!ProductTypes::fits($data['segment'], $type)) {
-            throw new ValidationException(['product_type' => sprintf('This type is only for %s.', ProductTypes::segmentsText($type))]);
+        // The style's specs and sizes are those of its category's kind.
+        $category = $this->categories->findBySlug($data['product_type']) ?? throw new ValidationException(['product_type' => 'Choose a category from the list.']);
+        if (!$this->pages->exists($data['segment'], $category['slug'])) {
+            throw new ValidationException(['product_type' => sprintf('%s are only for %s.', $category['name'], $this->departmentsText($category['slug']))]);
         }
-        $data['size_system'] ??= ProductTypes::sizeSystems($type)[0];
-        if (!in_array($data['size_system'], ProductTypes::sizeSystems($type), true)) {
-            throw new ValidationException(['size_system' => sprintf('%s use %s.', ProductTypes::TYPES[$type]['label'], self::systemsText($type))]);
+        $kind = (string) $category['kind'];
+        $data['size_system'] ??= ProductTypes::sizeSystems($kind)[0];
+        if (!in_array($data['size_system'], ProductTypes::sizeSystems($kind), true)) {
+            throw new ValidationException(['size_system' => sprintf('%s use %s.', $category['name'], self::systemsText($kind))]);
         }
         if ($data['size_chart_id'] !== null) {
             $chart = $this->charts->find($data['size_chart_id']) ?? throw new ValidationException(['size_chart_id' => 'This size chart does not exist.']);
@@ -280,26 +293,26 @@ final class ProductController extends AdminController
         $data['features'] = self::textList($input['features'] ?? [], 'features', 12, 120);
         $data['sizes'] = self::sizes(self::textList($input['sizes'] ?? [], 'sizes', 20, 12), $data['size_system']);
         unset($data['specs']);
-        $data += self::specs($input['specs'] ?? [], $type);
+        $data += self::specs($input['specs'] ?? [], $kind);
         $data['tiers'] = self::tiers($input['tiers'] ?? [], $data['price_cents']);
 
         return $data;
     }
 
     /**
-     * The specs of the style's type: shared ones in their columns, the others in `attributes`.
-     * Specs the type does not show are cleared (e.g. stretch when a style becomes a T-shirt).
+     * The specs of the style's kind: shared ones in their columns, the others in `attributes`.
+     * Specs the kind does not show are cleared (e.g. stretch when a style becomes a T-shirt).
      *
      * @return array<string, mixed>
      */
-    private static function specs(mixed $input, string $type): array
+    private static function specs(mixed $input, string $kind): array
     {
         if (!is_array($input)) {
             throw new ValidationException(['specs' => 'Must be a list of details.']);
         }
         $data = array_fill_keys(ProductTypes::COLUMNS, null);
         $attributes = [];
-        foreach (ProductTypes::specs($type) as $field) {
+        foreach (ProductTypes::specs($kind) as $field) {
             $value = $input[$field['key']] ?? null;
             if ($value !== null && !is_string($value)) {
                 throw new ValidationException(["specs.{$field['key']}" => 'Must be text.']);
@@ -359,9 +372,21 @@ final class ProductController extends AdminController
     }
 
     /** "waist sizes or other sizes" */
-    private static function systemsText(string $type): string
+    private static function systemsText(string $kind): string
     {
-        return implode(' or ', array_map(self::systemName(...), ProductTypes::sizeSystems($type)));
+        return implode(' or ', array_map(self::systemName(...), ProductTypes::sizeSystems($kind)));
+    }
+
+    /** "men", "men and women": the departments that sell a category, for the message when another one doesn't. */
+    private function departmentsText(string $category): string
+    {
+        $sold = $this->pages->departmentsOf($category);
+        $names = array_map(
+            static fn (array $department): string => mb_strtolower($department['name']),
+            array_values(array_filter($this->departments->all(), static fn (array $department): bool => in_array($department['slug'], $sold, true))),
+        );
+
+        return implode(' and ', $names);
     }
 
     /** @return list<string> Trimmed, non-empty text items. */

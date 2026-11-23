@@ -8,18 +8,23 @@ use App\Core\HttpException;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Validator;
-use App\Models\Category;
 use App\Models\Product;
-use App\Models\ProductTypes;
+use App\Models\ShopCategory;
+use App\Models\ShopDepartment;
+use App\Models\ShopPage;
 use App\Services\Catalog;
+use App\Services\ShopSections;
 
-/** The wholesale shop for the public website: styles, product pages and category texts. */
+/** The wholesale shop for the public website: styles, product pages, the departments and categories, and their pages' texts. */
 final class ShopController
 {
     public function __construct(
         private readonly Catalog $catalog,
         private readonly Product $products,
-        private readonly Category $categories,
+        private readonly ShopPage $pages,
+        private readonly ShopDepartment $departments,
+        private readonly ShopCategory $categories,
+        private readonly ShopSections $sections,
     ) {
     }
 
@@ -27,8 +32,8 @@ final class ShopController
     public function products(Request $request): Response
     {
         $query = Validator::make($request->allQuery(), [
-            'segment' => 'nullable|in:' . implode(',', ProductTypes::SEGMENTS),
-            'type' => 'nullable|in:' . implode(',', ProductTypes::slugs()),
+            'segment' => 'nullable|in:' . implode(',', $this->departments->slugs()),
+            'type' => 'nullable|in:' . implode(',', $this->categories->slugs()),
             'fit' => 'nullable|string|max:60',
             'stretch' => 'nullable|in:stretch,non-stretch',
             'q' => 'nullable|string|max:80',
@@ -69,7 +74,17 @@ final class ShopController
         return Response::data($target);
     }
 
-    /** GET /v1/shop/categories: texts of the segment and category pages, with the number of styles in each. */
+    /**
+     * GET /v1/shop/sections: the departments and categories in staff order, for the shop's menus, filters and pages: each
+     * department with its name in titles ("Men's"), each category with the departments that sell it and whether its
+     * styles have a stretch setting.
+     */
+    public function sections(Request $request): Response
+    {
+        return Response::data($this->sections->describe());
+    }
+
+    /** GET /v1/shop/categories: texts of the department and category pages, with the number of styles in each. */
     public function categories(Request $request): Response
     {
         $counts = [];
@@ -83,6 +98,6 @@ final class ShopController
             unset($category['id'], $category['updated_at']);
 
             return $category + ['style_count' => $styles];
-        }, $this->categories->all()));
+        }, $this->pages->all()));
     }
 }

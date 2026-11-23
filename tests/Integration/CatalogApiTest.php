@@ -7,7 +7,7 @@ namespace Tests\Integration;
 use App\Core\RateLimiter;
 use App\Core\Request;
 use App\Core\Response;
-use App\Models\Category;
+use App\Models\ShopPage;
 use App\Models\StaffUser;
 use App\Services\ImageStore;
 
@@ -40,7 +40,7 @@ final class CatalogApiTest extends IntegrationTestCase
     protected function tearDown(): void
     {
         if ($this->savedCategory !== null) {
-            $this->app->container->get(Category::class)->update($this->savedCategory['id'], $this->savedCategory);
+            $this->app->container->get(ShopPage::class)->update($this->savedCategory['id'], $this->savedCategory);
         }
         $this->cleanUp();
         $public = dirname($this->app->config()->string('paths.uploads'));
@@ -209,11 +209,11 @@ final class CatalogApiTest extends IntegrationTestCase
         $sizes = $this->admin('POST', '/v1/admin/products', ['sizes' => ['S', 's']] + $this->styleInput());
         self::assertSame('Each size can only be listed once.', $sizes->decoded()['error']['fields']['sizes']);
 
-        // Cargo trousers and chino pants are men only; denim skirts are women only (owner rules).
+        // Cargo trousers and chino pants are men only; denim skirts are women only (owner rules, kept in Admin → Shop categories).
         $cargo = $this->admin('POST', '/v1/admin/products', ['segment' => 'women', 'product_type' => 'cargo-trouser'] + $this->styleInput());
-        self::assertSame('This type is only for men.', $cargo->decoded()['error']['fields']['product_type']);
+        self::assertSame('Cargo trousers are only for men.', $cargo->decoded()['error']['fields']['product_type']);
         $skirt = $this->admin('POST', '/v1/admin/products', ['segment' => 'men', 'product_type' => 'denim-skirt'] + $this->styleInput());
-        self::assertSame('This type is only for women.', $skirt->decoded()['error']['fields']['product_type']);
+        self::assertSame('Denim skirts are only for women.', $skirt->decoded()['error']['fields']['product_type']);
         $girls = $this->admin('POST', '/v1/admin/products', ['segment' => 'girls'] + $this->styleInput());
         self::assertArrayHasKey('segment', $girls->decoded()['error']['fields']);
     }
@@ -221,7 +221,7 @@ final class CatalogApiTest extends IntegrationTestCase
     public function testSpecsAndSizesFollowTheProductType(): void
     {
         $types = $this->admin('GET', '/v1/admin/product-types')->decoded()['data'];
-        self::assertSame(['men', 'women'], $types['segments']);
+        self::assertSame(['men', 'women'], array_slice(array_column($types['departments'], 'slug'), 0, 2));
         $tshirt = array_values(array_filter($types['types'], static fn (array $t): bool => $t['slug'] === 't-shirt'))[0];
         self::assertSame(['letter', 'other'], $tshirt['size_systems']);
         self::assertSame(['fit', 'neckline', 'sleeve', 'fabric', 'composition', 'fabric_weight', 'wash'], array_column($tshirt['specs'], 'key'));

@@ -51,6 +51,7 @@ return static function (Router $router): void {
         $router->get('/products', [ShopController::class, 'products']);
         $router->get('/products/legacy/{article:[A-Za-z0-9-]+}', [ShopController::class, 'legacy']);
         $router->get('/products/{slug:[a-z0-9-]+}', [ShopController::class, 'product']);
+        $router->get('/shop/sections', [ShopController::class, 'sections']);
         $router->get('/shop/categories', [ShopController::class, 'categories']);
 
         // Stock: ready clothes sold by set, by department and category
@@ -180,6 +181,14 @@ return static function (Router $router): void {
             $router->post('/products/{id:\d+}/colors', [Admin\ProductColorController::class, 'store']);
             $router->put('/product-colors/{id:\d+}', [Admin\ProductColorController::class, 'update']);
             $router->delete('/product-colors/{id:\d+}', [Admin\ProductColorController::class, 'destroy']);
+
+            // The wholesale shop's departments and categories (the texts of their pages are under /categories).
+            foreach (['departments' => Admin\ShopDepartmentController::class, 'categories' => Admin\ShopCategoryController::class] as $path => $controller) {
+                $router->get("/shop/{$path}", [$controller, 'index']);
+                $router->post("/shop/{$path}", [$controller, 'store']);
+                $router->put("/shop/{$path}/{id:\\d+}", [$controller, 'update']);
+                $router->delete("/shop/{$path}/{id:\\d+}", [$controller, 'destroy']);
+            }
 
             foreach (['departments' => Admin\StockDepartmentController::class, 'categories' => Admin\StockCategoryController::class] as $path => $controller) {
                 $router->get("/stock/{$path}", [$controller, 'index']);

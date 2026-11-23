@@ -9,7 +9,9 @@ use App\Core\Database;
 /**
  * Styles: one product page per cut, with colors in ProductColor.
  * The shop only shows active styles that have at least one active color.
- * Segments, types, size systems and the specs of each type are defined in ProductTypes.
+ * A style is in a department (`segment`: the slug of a ShopDepartment, e.g. men) and a category (`product_type`: the
+ * slug of a ShopCategory, e.g. jeans-pant). Its specs and sizes are those of its category's kind (ProductTypes), which
+ * find() and findActiveBySlug() add to the row as `kind`.
  */
 final class Product
 {
@@ -90,7 +92,8 @@ final class Product
     public function findActiveBySlug(string $slug): ?array
     {
         $row = $this->db->fetch(
-            'SELECT p.*, r.price_min, r.price_max FROM products p JOIN ' . self::PRICE_RANGE . " r ON r.product_id = p.id
+            'SELECT p.*, k.kind, r.price_min, r.price_max FROM products p JOIN ' . self::PRICE_RANGE . " r ON r.product_id = p.id
+             LEFT JOIN shop_categories k ON k.slug = p.product_type
              WHERE p.slug = ? AND p.status = 'active'",
             [$slug],
         );
@@ -134,7 +137,7 @@ final class Product
     /** @return array<string, mixed>|null Any style, whatever its status. */
     public function find(int $id): ?array
     {
-        $row = $this->db->fetch('SELECT * FROM products WHERE id = ?', [$id]);
+        $row = $this->db->fetch('SELECT p.*, k.kind FROM products p LEFT JOIN shop_categories k ON k.slug = p.product_type WHERE p.id = ?', [$id]);
 
         return $row === null ? null : self::decode($row);
     }

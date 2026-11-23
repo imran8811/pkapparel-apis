@@ -20,14 +20,14 @@ final class StockCategory extends StockSection
     protected const STYLE_COLUMN = 'category';
 
     /**
-     * The product types whose specs a category can have: those sold in waist sizes, as every stock set is.
+     * The kinds (ProductTypes) whose specs a category can have: those sold in waist sizes, as every stock set is.
      *
      * @return list<string>
      */
     public static function productTypes(): array
     {
         return array_values(array_filter(
-            ProductTypes::slugs(),
+            ProductTypes::kinds(),
             static fn (string $type): bool => in_array('waist', ProductTypes::sizeSystems($type), true),
         ));
     }

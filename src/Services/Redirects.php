@@ -115,8 +115,42 @@ final class Redirects
      */
     public function moved(string $old, string $new, string $source): void
     {
+        if ($this->store($old, $new, $source)) {
+            $this->revalidator->revalidate(['redirects']);
+        }
+    }
+
+    /**
+     * Shop pages that went away (a department, or a category in a department): each old address redirects to the page
+     * above it. Called inside the caller's transaction, which refreshes the website's redirects once it is done.
+     *
+     * @param array<string, string> $moves old address => new address
+     */
+    public function pagesRemoved(array $moves): void
+    {
+        foreach ($moves as $old => $new) {
+            $this->store((string) $old, $new, 'shop');
+        }
+    }
+
+    /**
+     * Shop pages that are live again (e.g. a category sold in a department again): their old redirects go. Called
+     * inside the caller's transaction, which refreshes the website's redirects once it is done.
+     *
+     * @param list<string> $paths
+     */
+    public function pagesRestored(array $paths): void
+    {
+        foreach ($paths as $path) {
+            $this->redirects->deleteFrom($path);
+        }
+    }
+
+    /** The old address redirects to the new one; false when they are the same. */
+    private function store(string $old, string $new, string $source): bool
+    {
         if (mb_strtolower($old) === mb_strtolower($new)) {
-            return;
+            return false;
         }
         // The new address is a live page again (e.g. a style moved back): drop any redirect from it.
         $this->redirects->deleteFrom($new);
@@ -127,7 +161,8 @@ final class Redirects
             $this->redirects->update($existing['id'], $old, $new);
         }
         $this->missing->resolve($old);
-        $this->revalidator->revalidate(['redirects']);
+
+        return true;
     }
 
     /** Counts a visit to a missing address reported by the website, unless it is a bot probe or already redirected. */

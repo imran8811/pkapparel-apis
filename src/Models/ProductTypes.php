@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace App\Models;
 
 /**
- * What the shop sells: segments, product types, their size systems and the details (specs) each type shows.
- * The website's lib/nav.ts mirrors the type list (slug, label, segments) for menus and static pages; everything
- * else (labels, suggestions, sizes) reaches the website through the API, so it is defined only here.
+ * The kinds of garment the shop can sell: their size systems and the details (specs) each kind shows.
+ * The shop's departments and categories are kept by staff (ShopDepartment, ShopCategory: owner request 2026-11-23);
+ * every category has one of these kinds (`shop_categories.kind`), whose specs and sizes its styles have. The nine
+ * categories the shop started with are each their own kind, with the same slug. A stock category also has one
+ * (`stock_categories.product_type`, those in waist sizes). Everything here reaches the website through the API.
  */
 final class ProductTypes
 {
-    public const SEGMENTS = ['men', 'women'];
-
     /**
      * How a style's sizes are named. "other" is the style's own list, in the order typed (e.g. US 0–16 or "One size").
      * Waist sizes are inches, every size from 24 to 48 (odd sizes such as 33 are common for jeans).
@@ -79,15 +79,14 @@ final class ProductTypes
     private const RISE = ['Low rise', 'Mid rise', 'High rise'];
 
     /**
-     * Each type: label, the segments it is sold in, its size systems (the first is the usual one) and its specs in display order.
-     * A spec maps to its suggested values, or to ['label' => …, 'suggestions' => …] when the type names it differently ("Finish", "Inseam").
+     * Each kind: label, its size systems (the first is the usual one) and its specs in display order.
+     * A spec maps to its suggested values, or to ['label' => …, 'suggestions' => …] when the kind names it differently ("Finish", "Inseam").
      *
-     * @var array<string, array{label: string, segments: list<string>, sizes: list<string>, specs: array<string, mixed>}>
+     * @var array<string, array{label: string, sizes: list<string>, specs: array<string, mixed>}>
      */
-    public const TYPES = [
+    public const KINDS = [
         'jeans-pant' => [
             'label' => 'Jeans pants',
-            'segments' => ['men', 'women'],
             'sizes' => ['waist', 'other'],
             'specs' => [
                 'fit' => ['Skinny', 'Slim', 'Straight', 'Regular', 'Relaxed', 'Tapered', 'Bootcut', 'Flare', 'Wide leg', 'Baggy', 'Mom', 'Boyfriend'],
@@ -103,7 +102,6 @@ final class ProductTypes
         ],
         'denim-jacket' => [
             'label' => 'Denim jackets',
-            'segments' => ['men', 'women'],
             'sizes' => ['letter', 'other'],
             'specs' => [
                 'fit' => ['Regular', 'Slim', 'Oversized', 'Cropped'],
@@ -118,7 +116,6 @@ final class ProductTypes
         ],
         'jeans-short' => [
             'label' => 'Jeans shorts',
-            'segments' => ['men', 'women'],
             'sizes' => ['waist', 'letter', 'other'],
             'specs' => [
                 'fit' => ['Slim', 'Regular', 'Relaxed', 'Baggy'],
@@ -134,7 +131,6 @@ final class ProductTypes
         ],
         'cargo-trouser' => [
             'label' => 'Cargo trousers',
-            'segments' => ['men'],
             'sizes' => ['waist', 'other'],
             'specs' => [
                 'fit' => ['Regular', 'Relaxed', 'Tapered', 'Baggy'],
@@ -151,7 +147,6 @@ final class ProductTypes
         ],
         'chino-pant' => [
             'label' => 'Chino pants',
-            'segments' => ['men'],
             'sizes' => ['waist', 'other'],
             'specs' => [
                 'fit' => ['Slim', 'Regular', 'Tapered', 'Relaxed'],
@@ -167,7 +162,6 @@ final class ProductTypes
         ],
         'denim-skirt' => [
             'label' => 'Denim skirts',
-            'segments' => ['women'],
             'sizes' => ['waist', 'letter', 'other'],
             'specs' => [
                 'fit' => ['A-line', 'Straight', 'Pencil', 'A-line maxi'],
@@ -183,7 +177,6 @@ final class ProductTypes
         ],
         't-shirt' => [
             'label' => 'T-shirts',
-            'segments' => ['men', 'women'],
             'sizes' => ['letter', 'other'],
             'specs' => [
                 'fit' => ['Regular', 'Slim', 'Relaxed', 'Oversized', 'Boxy'],
@@ -197,7 +190,6 @@ final class ProductTypes
         ],
         'hoodie' => [
             'label' => 'Hoodies',
-            'segments' => ['men', 'women'],
             'sizes' => ['letter', 'other'],
             'specs' => [
                 'fit' => ['Regular', 'Relaxed', 'Oversized', 'Boxy'],
@@ -212,7 +204,6 @@ final class ProductTypes
         ],
         'polo-shirt' => [
             'label' => 'Polo shirts',
-            'segments' => ['men', 'women'],
             'sizes' => ['letter', 'other'],
             'specs' => [
                 'fit' => ['Regular', 'Slim', 'Relaxed'],
@@ -227,27 +218,28 @@ final class ProductTypes
         ],
     ];
 
-    /** @return list<string> */
-    public static function slugs(): array
+    /** @return list<string> Every kind, in menu order. */
+    public static function kinds(): array
     {
-        return array_keys(self::TYPES);
+        return array_keys(self::KINDS);
     }
 
-    public static function fits(string $segment, string $type): bool
+    /** "Jeans pants": a kind's name, e.g. in "Details like jeans pants". */
+    public static function label(string $kind): string
     {
-        return isset(self::TYPES[$type]) && in_array($segment, self::TYPES[$type]['segments'], true);
+        return self::KINDS[$kind]['label'] ?? $kind;
     }
 
-    /** "men", "women and men": for the message when a type is not sold in a segment. */
-    public static function segmentsText(string $type): string
+    /** Whether a kind's styles have a stretch setting: denim and twill do, knit tops (T-shirts, hoodies…) don't. */
+    public static function hasStretch(string $kind): bool
     {
-        return implode(' and ', self::TYPES[$type]['segments'] ?? []);
+        return in_array('stretch', self::specKeys($kind), true);
     }
 
-    /** @return list<string> The size systems a type may use, the usual one first. */
-    public static function sizeSystems(string $type): array
+    /** @return list<string> The size systems a kind may use, the usual one first. */
+    public static function sizeSystems(string $kind): array
     {
-        return self::TYPES[$type]['sizes'] ?? ['other'];
+        return self::KINDS[$kind]['sizes'] ?? ['other'];
     }
 
     /** @return list<string>|null Every size of a system, in size order; null for "other" (any text). */
@@ -305,14 +297,14 @@ final class ProductTypes
     }
 
     /**
-     * The specs a type shows, in display order.
+     * The specs a kind shows, in display order.
      *
      * @return list<array{key: string, label: string, max: int, suggestions: list<string>}>
      */
-    public static function specs(string $type): array
+    public static function specs(string $kind): array
     {
         $fields = [];
-        foreach (self::TYPES[$type]['specs'] ?? [] as $key => $definition) {
+        foreach (self::KINDS[$kind]['specs'] ?? [] as $key => $definition) {
             $fields[] = [
                 'key' => $key,
                 'label' => $definition['label'] ?? self::FIELDS[$key][0],
@@ -325,15 +317,15 @@ final class ProductTypes
     }
 
     /**
-     * A style's values for the specs its type shows (from their columns or `attributes`), in display order.
+     * A style's values for the specs its kind shows (from their columns or `attributes`), in display order.
      *
-     * @param array<string, mixed> $product decoded products row
+     * @param array<string, mixed> $product decoded products row with its category's `kind` (Product::find() adds it)
      * @return array<string, ?string>
      */
     public static function values(array $product): array
     {
         $values = [];
-        foreach (self::specKeys((string) $product['product_type']) as $key) {
+        foreach (self::specKeys((string) ($product['kind'] ?? '')) as $key) {
             $value = in_array($key, self::COLUMNS, true) ? ($product[$key] ?? null) : ($product['attributes'][$key] ?? null);
             $values[$key] = $value === null || $value === '' ? null : (string) $value;
         }
@@ -342,35 +334,34 @@ final class ProductTypes
     }
 
     /** @return list<string> */
-    public static function specKeys(string $type): array
+    public static function specKeys(string $kind): array
     {
-        return array_column(self::specs($type), 'key');
+        return array_column(self::specs($kind), 'key');
     }
 
-    /** @return list<string> All spec keys of every type. */
+    /** @return list<string> All spec keys of every kind. */
     public static function allSpecKeys(): array
     {
         return array_keys(self::FIELDS);
     }
 
     /**
-     * Everything the admin needs to edit styles, size charts and add-ons.
+     * The size systems and the kinds with their specs, for the style, size chart and stock category forms (the admin
+     * adds the shop's departments and categories).
      *
      * @return array<string, mixed>
      */
     public static function describe(): array
     {
         return [
-            'segments' => self::SEGMENTS,
             'size_systems' => array_map(
                 static fn (string $key): array => ['key' => $key, 'label' => self::SIZE_SYSTEMS[$key], 'sizes' => self::sizesOf($key)],
                 array_keys(self::SIZE_SYSTEMS),
             ),
             'types' => array_map(static fn (string $slug): array => [
                 'slug' => $slug,
-                'label' => self::TYPES[$slug]['label'],
-                'segments' => self::TYPES[$slug]['segments'],
-                'size_systems' => self::TYPES[$slug]['sizes'],
+                'label' => self::KINDS[$slug]['label'],
+                'size_systems' => self::KINDS[$slug]['sizes'],
                 'specs' => array_map(
                     static fn (array $field): array => [
                         'key' => $field['key'],
@@ -381,7 +372,9 @@ final class ProductTypes
                     ],
                     self::specs($slug),
                 ),
-            ], self::slugs()),
+                // Denim and twill have a stretch setting; knit tops don't (the shop's stretch filter and menus).
+                'stretch' => self::hasStretch($slug),
+            ], self::kinds()),
         ];
     }
 }

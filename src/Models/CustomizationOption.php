@@ -6,7 +6,8 @@ namespace App\Models;
 
 /**
  * Private-label add-ons offered at checkout (labels, tags, patches, packaging…).
- * An add-on can be limited to some product types (e.g. a back patch only for denim and twill); none means every type.
+ * An add-on can be limited to some of the shop's categories (`product_types`: their slugs, e.g. a back patch only for
+ * denim and twill); none means every category. A category that is deleted leaves the lists (ShopCategoryController).
  */
 final class CustomizationOption extends Repository
 {

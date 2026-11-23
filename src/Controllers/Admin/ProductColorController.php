@@ -132,7 +132,7 @@ final class ProductColorController extends AdminController
         $data['price_cents'] ??= null;
         $data['is_active'] ??= true;
         $data['sort_order'] ??= null;
-        $data['spec_overrides'] = self::specs($data['spec_overrides'] ?? [], (string) $product['product_type']);
+        $data['spec_overrides'] = self::specs($data['spec_overrides'] ?? [], (string) $product['kind']);
 
         $photos = array_key_exists('images', $input) ? $this->images->photos($input['images'], ProductColor::MAX_PHOTOS) : null;
 
@@ -150,14 +150,14 @@ final class ProductColorController extends AdminController
         return $slug;
     }
 
-    /** @return array<string, string> The fabric details this color changes, among those its style's type shows. */
-    private static function specs(mixed $specs, string $type): array
+    /** @return array<string, string> The fabric details this color changes, among those its style's kind shows. */
+    private static function specs(mixed $specs, string $kind): array
     {
         if (!is_array($specs)) {
             throw new ValidationException(['spec_overrides' => 'Must be a list of fabric details.']);
         }
         $clean = [];
-        foreach (array_intersect(ProductColor::SPEC_KEYS, ProductTypes::specKeys($type)) as $key) {
+        foreach (array_intersect(ProductColor::SPEC_KEYS, ProductTypes::specKeys($kind)) as $key) {
             $value = $specs[$key] ?? null;
             if ($value === null || (is_string($value) && trim($value) === '')) {
                 continue;

@@ -78,8 +78,8 @@ final class Catalog
             'segment' => $product['segment'],
             'product_type' => $product['product_type'],
             'specs' => $specs,
-            // The specs of this type, labeled and in display order (e.g. "Inseam" for jeans, "Neckline" for T-shirts).
-            'spec_fields' => array_map(static fn (array $field): array => ['key' => $field['key'], 'label' => $field['label']], ProductTypes::specs($product['product_type'])),
+            // The specs of its category's kind, labeled and in display order (e.g. "Inseam" for jeans, "Neckline" for T-shirts).
+            'spec_fields' => array_map(static fn (array $field): array => ['key' => $field['key'], 'label' => $field['label']], ProductTypes::specs((string) $product['kind'])),
             'description_html' => (string) $product['description_html'],
             'features' => $product['features'],
             'size_system' => $product['size_system'],

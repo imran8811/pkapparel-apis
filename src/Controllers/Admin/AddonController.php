@@ -10,15 +10,15 @@ use App\Core\Response;
 use App\Core\ValidationException;
 use App\Core\Validator;
 use App\Models\CustomizationOption;
-use App\Models\ProductTypes;
+use App\Models\ShopCategory;
 
 /**
- * Customization add-ons offered at checkout, optionally only for some product types.
+ * Customization add-ons offered at checkout, optionally only for some of the shop's categories.
  * Orders keep their own copy, so deleting one never changes an order.
  */
 final class AddonController extends AdminController
 {
-    public function __construct(private readonly CustomizationOption $options)
+    public function __construct(private readonly CustomizationOption $options, private readonly ShopCategory $categories)
     {
     }
 
@@ -76,12 +76,13 @@ final class AddonController extends AdminController
             'sort_order' => 'nullable|int|min:0|max:100000',
         ])->validate();
 
-        // Empty: offered with every product type.
+        // The shop's categories (product_types: their slugs, as in products.product_type). Empty: offered with every one.
         $types = $data['product_types'] ?? [];
-        if (!array_is_list($types) || array_diff($types, ProductTypes::slugs()) !== []) {
-            throw new ValidationException(['product_types' => 'Choose product types from the list.']);
+        $categories = $this->categories->slugs();
+        if (!array_is_list($types) || array_diff($types, $categories) !== []) {
+            throw new ValidationException(['product_types' => 'Choose categories from the list.']);
         }
-        $data['product_types'] = array_values(array_intersect(ProductTypes::slugs(), $types));
+        $data['product_types'] = array_values(array_intersect($categories, $types));
 
         if ($data['pricing'] === 'on_request') {
             $data['price_cents'] = null;

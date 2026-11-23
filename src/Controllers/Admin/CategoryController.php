@@ -10,16 +10,19 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\ValidationException;
 use App\Core\Validator;
-use App\Models\Category;
+use App\Models\ShopPage;
 use App\Services\WebRevalidator;
 
-/** Texts of the shop's segment and category pages (admin and editor). Pages are fixed; only their text changes. */
+/**
+ * Texts of the shop's department and category pages (admin and editor). Pages come and go with the departments and the
+ * categories they sell (Admin → Shop categories: ShopDepartmentController, ShopCategoryController); here only their text changes.
+ */
 final class CategoryController extends AdminController
 {
     private const MAX_FAQ = 10;
 
     public function __construct(
-        private readonly Category $categories,
+        private readonly ShopPage $categories,
         private readonly HtmlSanitizer $sanitizer,
         private readonly WebRevalidator $revalidator,
     ) {
