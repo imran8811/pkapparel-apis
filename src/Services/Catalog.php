@@ -96,7 +96,7 @@ final class Catalog
             'price_to_cents' => $product['price_max'],
             'tiers' => $this->products->tiers($product['id']),
             'rules' => $this->rules($product),
-            'piece_weight_g' => $product['piece_weight_g'],
+            'packing' => self::packing($product),
             'colors' => array_map(static fn (array $color): array => [
                 'id' => $color['id'],
                 'code' => $color['code'],
@@ -117,6 +117,26 @@ final class Catalog
                 $this->reviews->approvedForProduct($product['id'], self::REVIEWS_PER_PRODUCT),
             ),
         ];
+    }
+
+    /**
+     * The style's own packing, for its product page (owner request 2026-11-23): weight per piece, pieces per carton,
+     * the carton's size and its empty weight. What staff left empty is null: the shop's default packing (settings) is
+     * only good enough for freight estimates (650 g a piece would be wrong for a T-shirt), so it is never shown as a
+     * style's.
+     *
+     * @param array<string, mixed> $product
+     * @return array<string, ?int>
+     */
+    private static function packing(array $product): array
+    {
+        $packing = [];
+        foreach (array_keys(Commerce::PACKING_DEFAULTS) as $key) {
+            $value = (int) ($product[$key] ?? 0);
+            $packing[$key] = $value > 0 ? $value : null;
+        }
+
+        return $packing;
     }
 
     /**

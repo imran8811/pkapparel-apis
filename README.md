@@ -116,6 +116,7 @@ php bin/create-staff.php --name="Your Name" --email=you@example.com --role=admin
   - Sizes come after the style's own, in natural order (`ProductTypes::sortSizeQty`), in the cart and in orders. Order lines are put back in that order when read, because MySQL keeps JSON keys in its own order (L, M, S).
   - It is always priced from the catalog (`App\Services\CartPricing`): color or style price, volume tiers across all colors of a style, the minimum per color, the minimum per size (`commerce.min_pcs_per_size`, 20 by default, or the style's own), and colors no longer sold. A guest's cart is merged into the account at login or signup.
 - **Freight estimates** (`App\Services\Freight`): staff keep zones of countries with air rates (per chargeable kg), sea rates (per CBM) and courier rates for samples (per piece) in rate bands; the cheapest band applies. Packing comes from each style, or the `commerce.packing` defaults. Without a rate, checkout says the freight will be quoted.
+  - A style's own packing is also shown on its product page (owner request 2026-11-23); the defaults never are, as they don't fit every style (650 g a piece is a pair of jeans, not a T-shirt).
 - **Orders** (`App\Services\OrderService`):
   - Placing an order freezes copies of the lines, prices, buyer and address, empties the cart and emails the buyer the **proforma invoice** (PDF), with the bank details, and staff a summary.
   - Order numbers look like `PK-261016-482` (Pakistan date plus a random code).
