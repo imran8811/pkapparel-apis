@@ -17,7 +17,7 @@ final class Format
     private const SYMBOLS = ['USD' => '$', 'EUR' => '€', 'GBP' => '£'];
 
     /**
-     * 123450 → "$1,234.50" (also "€", "£"); in rupees (stock orders) 690000 → "Rs 6,900" (paisa only when there are any).
+     * 123450 → "$1,234.50" (also "€", "£"); in rupees (quotations) 690000 → "Rs 6,900" (paisa only when there are any).
      * Other currencies: "1,234.50 AED".
      */
     public static function money(int $cents, string $currency = 'USD'): string
@@ -115,13 +115,13 @@ final class Format
 
     /**
      * One of the company's addresses (Settings → Addresses) on one line, with the post code after the city:
-     * "Sufiabad Stop, 18-KM Ferozepur Road, Lahore 54000, Pakistan". Stock documents leave the country out.
+     * "Sufiabad Stop, 18-KM Ferozepur Road, Lahore 54000, Pakistan".
      *
      * @param array<string, mixed> $address
      */
-    public static function companyAddress(array $address, bool $withCountry = true): string
+    public static function companyAddress(array $address): string
     {
-        $parts = [$address['line'] ?? null, self::cityAndPostcode($address), $withCountry ? ($address['country'] ?? null) : null];
+        $parts = [$address['line'] ?? null, self::cityAndPostcode($address), $address['country'] ?? null];
 
         return implode(', ', array_filter(array_map(static fn (mixed $part): string => trim((string) $part), $parts), static fn (string $part): bool => $part !== ''));
     }

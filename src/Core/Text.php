@@ -8,9 +8,9 @@ namespace App\Core;
 final class Text
 {
     /**
-     * A style's or stock listing's web address: its name, then its style no. (owner request 2026-11-17), e.g. "Men's sky
-     * blue stretch jeans" and "1051" → "men-s-sky-blue-stretch-jeans-1051". Empty without a name. The admin forms make
-     * the same in the browser (the website's lib/slug.ts).
+     * A style's web address: its name, then its style no. (owner request 2026-11-17), e.g. "Men's sky blue stretch
+     * jeans" and "1051" → "men-s-sky-blue-stretch-jeans-1051". Empty without a name. The admin forms make the same in
+     * the browser (the website's lib/slug.ts).
      */
     public static function styleSlug(string $name, ?string $styleNo): string
     {

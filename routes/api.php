@@ -15,8 +15,6 @@ use App\Controllers\RedirectController;
 use App\Controllers\ReviewController;
 use App\Controllers\ShopController;
 use App\Controllers\SiteController;
-use App\Controllers\StockCartController;
-use App\Controllers\StockController;
 use App\Core\Router;
 use App\Middleware\IdentifyBuyer;
 use App\Middleware\RequireClientKey;
@@ -54,11 +52,6 @@ return static function (Router $router): void {
         $router->get('/shop/sections', [ShopController::class, 'sections']);
         $router->get('/shop/categories', [ShopController::class, 'categories']);
 
-        // Stock: ready clothes sold by set, by department and category
-        $router->get('/stock/sections', [StockController::class, 'sections']);
-        $router->get('/stock/styles', [StockController::class, 'styles']);
-        $router->get('/stock/styles/{slug:[a-z0-9-]+}', [StockController::class, 'style']);
-
         // Website forms (files are uploaded one at a time before the form is sent)
         $router->post('/inquiries', [InquiryController::class, 'store']);
         $router->post('/inquiry-files', [InquiryFileController::class, 'store']);
@@ -77,14 +70,6 @@ return static function (Router $router): void {
             $router->post('/lines', [CartController::class, 'add']);
             $router->put('/lines/{colorId:\d+}', [CartController::class, 'update']);
             $router->delete('/lines/{colorId:\d+}', [CartController::class, 'destroy']);
-        }, [IdentifyBuyer::class]);
-
-        // Stock cart: sets of stock colors (the same cart, guests and buyers)
-        $router->group('/stock/cart', static function (Router $router): void {
-            $router->get('', [StockCartController::class, 'show']);
-            $router->post('/lines', [StockCartController::class, 'add']);
-            $router->put('/lines/{colorId:\d+}', [StockCartController::class, 'update']);
-            $router->delete('/lines/{colorId:\d+}', [StockCartController::class, 'destroy']);
         }, [IdentifyBuyer::class]);
 
         // Buyer accounts
@@ -107,8 +92,6 @@ return static function (Router $router): void {
             $router->delete('/addresses/{id:\d+}', [Account\AddressController::class, 'destroy']);
 
             $router->get('/checkout', [Account\OrderController::class, 'checkout']);
-            $router->get('/stock-checkout', [Account\StockOrderController::class, 'checkout']);
-            $router->post('/stock-orders', [Account\StockOrderController::class, 'store']);
             $router->post('/sample-orders/quote', [Account\SampleOrderController::class, 'quote']);
             $router->post('/sample-orders', [Account\SampleOrderController::class, 'store']);
             $router->get('/orders', [Account\OrderController::class, 'index']);
@@ -190,30 +173,6 @@ return static function (Router $router): void {
                 $router->delete("/shop/{$path}/{id:\\d+}", [$controller, 'destroy']);
             }
 
-            foreach (['departments' => Admin\StockDepartmentController::class, 'categories' => Admin\StockCategoryController::class] as $path => $controller) {
-                $router->get("/stock/{$path}", [$controller, 'index']);
-                $router->post("/stock/{$path}", [$controller, 'store']);
-                $router->put("/stock/{$path}/{id:\\d+}", [$controller, 'update']);
-                $router->delete("/stock/{$path}/{id:\\d+}", [$controller, 'destroy']);
-            }
-            $router->get('/stock/styles', [Admin\StockStyleController::class, 'index']);
-            $router->post('/stock/styles', [Admin\StockStyleController::class, 'store']);
-            $router->get('/stock/styles/{id:\d+}', [Admin\StockStyleController::class, 'show']);
-            $router->put('/stock/styles/{id:\d+}', [Admin\StockStyleController::class, 'update']);
-            $router->delete('/stock/styles/{id:\d+}', [Admin\StockStyleController::class, 'destroy']);
-            $router->post('/stock/styles/{id:\d+}/colors', [Admin\StockColorController::class, 'store']);
-            $router->put('/stock/colors/{id:\d+}', [Admin\StockColorController::class, 'update']);
-            $router->delete('/stock/colors/{id:\d+}', [Admin\StockColorController::class, 'destroy']);
-            $router->post('/stock/colors/{id:\d+}/stock', [Admin\StockColorController::class, 'stock']);
-            $router->get('/stock/movements', [Admin\StockStyleController::class, 'movements']);
-            $router->get('/stock/export', [Admin\StockToolsController::class, 'export']);
-            $router->post('/stock/import', [Admin\StockToolsController::class, 'import']);
-            $router->get('/stock/import-listings/template', [Admin\StockToolsController::class, 'listingsTemplate']);
-            $router->post('/stock/import-listings', [Admin\StockToolsController::class, 'importListings']);
-            $router->get('/stock/report', [Admin\StockToolsController::class, 'report']);
-            $router->get('/stock/from-wholesale', [Admin\StockToolsController::class, 'wholesale']);
-            $router->post('/stock/from-wholesale', [Admin\StockToolsController::class, 'copyFromWholesale']);
-
             $router->get('/size-charts', [Admin\SizeChartController::class, 'index']);
             $router->post('/size-charts', [Admin\SizeChartController::class, 'store']);
             $router->put('/size-charts/{id:\d+}', [Admin\SizeChartController::class, 'update']);
@@ -243,7 +202,6 @@ return static function (Router $router): void {
             $router->post('/orders/{id:\d+}/send-price', [Admin\OrderController::class, 'sendPrice']);
             $router->post('/orders/{id:\d+}/ship', [Admin\OrderController::class, 'ship']);
             $router->post('/orders/{id:\d+}/deliver', [Admin\OrderController::class, 'deliver']);
-            $router->post('/orders/{id:\d+}/collected', [Admin\OrderController::class, 'collected']);
             $router->post('/orders/{id:\d+}/notes', [Admin\OrderController::class, 'note']);
             $router->put('/orders/{id:\d+}/stages/{stage:[a-z]+}', [Admin\ProductionController::class, 'stage']);
             $router->post('/orders/{id:\d+}/photos', [Admin\ProductionController::class, 'upload']);

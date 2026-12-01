@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 /**
- * Departments and categories that staff keep for a shop: the stock's (StockSection) and the wholesale shop's
- * (ShopSection). A style has one of each, by slug, in a column of its table. Slugs are part of the pages' addresses, so
- * they never change once made; names can.
+ * Departments and categories that staff keep for the wholesale shop (ShopSection). A style has one of each, by slug,
+ * in a column of its table. Slugs are part of the pages' addresses, so they never change once made; names can.
  */
 abstract class Section extends Repository
 {

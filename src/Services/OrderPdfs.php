@@ -52,10 +52,7 @@ final class OrderPdfs
      */
     public function receipt(array $order, array $payment): string
     {
-        // Stock orders: in rupees, with the sets, and without the country or tax numbers.
-        $template = ($order['kind'] ?? 'bulk') === 'stock' ? 'stock-receipt' : 'receipt';
-
-        return $this->render($template, ['order' => $order, 'payment' => $payment], 'Receipt ' . $payment['receipt_no']);
+        return $this->render('receipt', ['order' => $order, 'payment' => $payment], 'Receipt ' . $payment['receipt_no']);
     }
 
     /**

@@ -52,7 +52,6 @@ final class OrderService
         private readonly OrderDocument $documents,
         private readonly Shipment $shipments,
         private readonly Review $reviews,
-        private readonly StockSettings $stock,
     ) {
     }
 
@@ -291,10 +290,7 @@ final class OrderService
             'next_payment_kind' => $canPay ? $nextKind : null,
             'can_submit_payment' => $canPay,
             'can_cancel' => self::canCancel($order, $payments),
-            // Stock orders are paid into the local accounts (bank, JazzCash, Easypaisa).
-            'bank' => !$forStaff && $canPay ? ($order['kind'] === 'stock' ? $this->stock->payment() : $this->bank()) : null,
-            // Where a stock order the buyer collects is ready.
-            'pickup' => $order['kind'] === 'stock' && $order['shipping_mode'] === 'pickup' ? $this->stock->pickup() : null,
+            'bank' => !$forStaff && $canPay ? $this->bank() : null,
             'confirmed_at' => $order['confirmed_at'],
             'production_due_on' => $order['production_due_on'],
             'production_days_left' => self::daysLeft($order),
@@ -374,8 +370,8 @@ final class OrderService
         $estimate = $order['freight_estimate_cents'];
         $freight = $final ?? $estimate;
         $freightStatus = match (true) {
-            // The buyer pays the freight to someone else: their forwarder, or the cargo company of a stock order.
-            in_array($order['shipping_mode'], ['forwarder', 'cargo', 'pickup'], true) => 'none',
+            // The buyer pays the freight to their own forwarder.
+            $order['shipping_mode'] === 'forwarder' => 'none',
             $final !== null => 'final',
             $estimate !== null => 'estimate',
             default => 'quoted',
@@ -529,7 +525,7 @@ final class OrderService
     {
         $presented = [
             'kind' => $payment['kind'],
-            // Sample and stock orders are paid in one go, so their "deposit" is simply the payment.
+            // Sample orders are paid in one go, so their "deposit" is simply the payment.
             'kind_label' => $orderKind === 'bulk' ? (OrderPayment::KINDS[$payment['kind']] ?? $payment['kind']) : 'Payment',
             'amount_cents' => $payment['amount_cents'],
             'currency' => $payment['currency'],
@@ -568,9 +564,6 @@ final class OrderService
         if ($kind === 'sample' && isset(Order::SAMPLE_STATUSES[$status])) {
             return Order::SAMPLE_STATUSES[$status];
         }
-        if ($kind === 'stock' && isset(Order::STOCK_STATUSES[$status])) {
-            return Order::STOCK_STATUSES[$status];
-        }
 
         return Order::STATUSES[$status] ?? $status;
     }
@@ -603,9 +596,8 @@ final class OrderService
     {
         $documents = [];
         $sample = $order['kind'] !== 'bulk';
-        // A sample order waiting for our price has no invoice yet (staff see the draft). Stock orders have no proforma
-        // invoice: the order page and the emails show what to pay.
-        if ($order['kind'] !== 'stock' && (($order['status'] !== 'cancelled' && $order['status'] !== 'awaiting_price') || $forStaff)) {
+        // A sample order waiting for our price has no invoice yet (staff see the draft).
+        if (($order['status'] !== 'cancelled' && $order['status'] !== 'awaiting_price') || $forStaff) {
             $documents[] = [
                 'kind' => 'proforma',
                 'title' => $sample ? 'Sample invoice' : 'Proforma invoice',

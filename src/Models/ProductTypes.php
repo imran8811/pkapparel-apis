@@ -8,8 +8,8 @@ namespace App\Models;
  * The kinds of garment the shop can sell: their size systems and the details (specs) each kind shows.
  * The shop's departments and categories are kept by staff (ShopDepartment, ShopCategory: owner request 2026-11-23);
  * every category has one of these kinds (`shop_categories.kind`), whose specs and sizes its styles have. The nine
- * categories the shop started with are each their own kind, with the same slug. A stock category also has one
- * (`stock_categories.product_type`, those in waist sizes). Everything here reaches the website through the API.
+ * categories the shop started with are each their own kind, with the same slug. Everything here reaches the website
+ * through the API.
  */
 final class ProductTypes
 {
@@ -346,7 +346,7 @@ final class ProductTypes
     }
 
     /**
-     * The size systems and the kinds with their specs, for the style, size chart and stock category forms (the admin
+     * The size systems and the kinds with their specs, for the style, size chart and shop category forms (the admin
      * adds the shop's departments and categories).
      *
      * @return array<string, mixed>

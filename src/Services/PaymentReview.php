@@ -20,8 +20,7 @@ use Throwable;
  * - Confirming gives the payment a receipt number (RCPT-2026-00001), adds what actually arrived to the
  *   order, emails the buyer a PDF receipt, and starts production once the deposit is covered (or when
  *   the admin says so, e.g. when bank fees made it a little short). A bulk order confirmed this way gets
- *   the buyer's paid samples deducted from its balance. A stock order confirmed this way has its sets taken out of
- *   stock; when a color no longer has them, nothing is confirmed (StockOrders::deduct).
+ *   the buyer's paid samples deducted from its balance.
  * - Rejecting frees the transaction ID and tells the buyer why.
  */
 final class PaymentReview
@@ -32,7 +31,6 @@ final class PaymentReview
         private readonly OrderPayment $payments,
         private readonly OrderService $service,
         private readonly SampleOrders $samples,
-        private readonly StockOrders $stock,
         private readonly DocumentNumbers $numbers,
         private readonly OrderPdfs $pdfs,
         private readonly OrderMailer $mailer,
@@ -57,8 +55,8 @@ final class PaymentReview
             }
             $this->orders->addPaid($orderId, $receivedCents);
             $order = (array) $this->orders->find($orderId);
-            // Sample and stock orders are paid in full in one go.
-            $sample = $order['kind'] !== 'bulk';
+            // Sample orders are paid in full in one go.
+            $sample = $order['kind'] === 'sample';
             $this->orders->addEvent(
                 $orderId,
                 'payment_confirmed',
@@ -75,21 +73,13 @@ final class PaymentReview
             if ($order['paid_cents'] >= $order['deposit_cents'] || $startAnyway) {
                 $due = Format::local()->modify('+' . $order['lead_time_days'] . ' days')->format('Y-m-d');
                 $short = $order['paid_cents'] < $order['deposit_cents'];
-                // The sets of a stock order leave the stock now; when one is short this throws and nothing is confirmed.
-                if ($order['kind'] === 'stock') {
-                    $this->stock->deduct($order, $staff['id']);
-                }
                 $this->orders->changeStatus(
                     $orderId,
                     $order['status'],
                     'confirmed',
                     'staff',
                     $staff['id'],
-                    $short ? match ($order['kind']) {
-                        'sample' => 'Samples started before the full payment arrived',
-                        'stock' => 'Confirmed before the full payment arrived',
-                        default => 'Production started before the full deposit arrived',
-                    } : null,
+                    $short ? ($sample ? 'Samples started before the full payment arrived' : 'Production started before the full deposit arrived') : null,
                     ['confirmed_at' => gmdate('Y-m-d H:i:s'), 'production_due_on' => $due],
                 );
                 $productionStarted = true;

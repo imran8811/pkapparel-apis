@@ -76,7 +76,7 @@ final class ProductController extends AdminController
 
     /**
      * GET /v1/admin/product-types: the size systems, the kinds with their specs (`types`), and the shop's departments and
-     * categories (each with its kind and the departments that sell it), for the style, size chart, add-on and stock forms.
+     * categories (each with its kind and the departments that sell it), for the style, size chart and add-on forms.
      */
     public function types(Request $request): Response
     {

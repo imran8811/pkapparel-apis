@@ -7,10 +7,7 @@ namespace App\Services;
 use App\Core\Config;
 use App\Models\Settings;
 
-/**
- * Account emails: confirm the email address, reset the password. Links point to the website: to the stock pages
- * (/stock/…) for buyers of the stock, with the stock variant of the email layout.
- */
+/** Account emails: confirm the email address, reset the password. Links point to the website. */
 final class AccountMailer
 {
     public const VERIFY_HOURS = 48;
@@ -24,19 +21,15 @@ final class AccountMailer
     ) {
     }
 
-    /**
-     * @param array<string, mixed> $customer
-     * @param string|null $area "stock" or "wholesale": where the link leads (by default, where the buyer signed up)
-     */
-    public function verification(array $customer, string $token, ?string $area = null): bool
+    /** @param array<string, mixed> $customer */
+    public function verification(array $customer, string $token): bool
     {
-        $stock = self::isStock($customer, $area);
-        $link = $this->webUrl(($stock ? '/stock' : '') . '/verify-email?token=' . $token);
+        $link = $this->webUrl('/verify-email?token=' . $token);
 
         return $this->mailer->send(
             (string) $customer['email'],
             'Confirm your email address | PK Apparel',
-            $this->mailer->render('account-verify', $this->layoutData($stock) + [
+            $this->mailer->render('account-verify', $this->layoutData() + [
                 'customer' => $customer,
                 'link' => $link,
                 'hours' => self::VERIFY_HOURS,
@@ -45,19 +38,15 @@ final class AccountMailer
         );
     }
 
-    /**
-     * @param array<string, mixed> $customer
-     * @param string|null $area "stock" or "wholesale": where the link leads (by default, where the buyer signed up)
-     */
-    public function passwordReset(array $customer, string $token, ?string $area = null): bool
+    /** @param array<string, mixed> $customer */
+    public function passwordReset(array $customer, string $token): bool
     {
-        $stock = self::isStock($customer, $area);
-        $link = $this->webUrl(($stock ? '/stock' : '') . '/reset-password?token=' . $token);
+        $link = $this->webUrl('/reset-password?token=' . $token);
 
         return $this->mailer->send(
             (string) $customer['email'],
             'Reset your password | PK Apparel',
-            $this->mailer->render('password-reset', $this->layoutData($stock) + [
+            $this->mailer->render('password-reset', $this->layoutData() + [
                 'customer' => $customer,
                 'link' => $link,
                 'minutes' => self::RESET_MINUTES,
@@ -66,16 +55,10 @@ final class AccountMailer
         );
     }
 
-    /** @param array<string, mixed> $customer */
-    private static function isStock(array $customer, ?string $area): bool
-    {
-        return ($area ?? ($customer['channel'] ?? 'wholesale')) === 'stock';
-    }
-
     /** @return array<string, mixed> */
-    private function layoutData(bool $stock): array
+    private function layoutData(): array
     {
-        return ['contact' => $this->settings->get('contact', []), 'addresses' => $this->settings->get('addresses', []), 'stock' => $stock];
+        return ['contact' => $this->settings->get('contact', []), 'addresses' => $this->settings->get('addresses', [])];
     }
 
     private function webUrl(string $path): string

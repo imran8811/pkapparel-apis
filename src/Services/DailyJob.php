@@ -30,9 +30,6 @@ final class DailyJob
 
     public const CANCEL_DAYS = 30;
 
-    /** Unpaid stock orders get one reminder after this many days, and are cancelled after the stock settings' payment days. */
-    public const STOCK_REMINDER_DAYS = 2;
-
     private const DUE_SOON_DAYS = 3;
 
     public function __construct(
@@ -46,7 +43,6 @@ final class DailyJob
         private readonly Review $reviews,
         private readonly MissingPage $missingPages,
         private readonly Logger $logger,
-        private readonly StockSettings $stock,
     ) {
     }
 
@@ -108,8 +104,7 @@ final class DailyJob
     }
 
     /**
-     * One unpaid order: a reminder after 3 and 7 days, cancelled after 30. A stock order (its stock is not held):
-     * one reminder after 2 days, cancelled after the stock settings' payment days (7 by default).
+     * One unpaid order: a reminder after 3 and 7 days, cancelled after 30.
      *
      * @param array<string, mixed> $order
      * @return string|null "reminded", "cancelled" or null (nothing due today)
@@ -119,23 +114,12 @@ final class DailyJob
         // Counted from when the order became payable (a sample order priced by staff, later than it was placed).
         $placed = Format::local($order['priced_at'] ?? $order['placed_at'])->setTime(0, 0);
         $days = (int) $placed->diff($today)->format('%r%a');
-        $stock = $order['kind'] === 'stock';
-        $cancelDays = $stock ? $this->stock->paymentDays() : self::CANCEL_DAYS;
-        $cancelOn = $placed->modify('+' . $cancelDays . ' days')->format('Y-m-d');
+        $cancelOn = $placed->modify('+' . self::CANCEL_DAYS . ' days')->format('Y-m-d');
 
-        if ($days >= $cancelDays) {
-            $this->cancel($order, $cancelDays);
+        if ($days >= self::CANCEL_DAYS) {
+            $this->cancel($order);
 
             return 'cancelled';
-        }
-        if ($stock) {
-            if ($days >= self::STOCK_REMINDER_DAYS && $order['reminders_sent'] < 1) {
-                $this->remind($order, 1, $cancelOn);
-
-                return 'reminded';
-            }
-
-            return null;
         }
         if ($days >= self::SECOND_REMINDER_DAYS && $order['reminders_sent'] < 2) {
             $this->remind($order, 2, $cancelOn);
@@ -161,9 +145,9 @@ final class DailyJob
     }
 
     /** @param array<string, mixed> $order */
-    private function cancel(array $order, int $days): void
+    private function cancel(array $order): void
     {
-        $reason = sprintf('The %s did not arrive within %d days', $order['kind'] === 'bulk' ? 'deposit' : 'payment', $days);
+        $reason = sprintf('The %s did not arrive within %d days', $order['kind'] === 'bulk' ? 'deposit' : 'payment', self::CANCEL_DAYS);
         $changed = $this->orders->changeStatus($order['id'], 'awaiting_deposit', 'cancelled', 'system', null, $reason, [
             'cancelled_at' => gmdate('Y-m-d H:i:s'),
             'cancel_reason' => $reason,
@@ -196,7 +180,6 @@ final class DailyJob
                 'company' => $order['customer']['company_name'] ?? '',
                 'kind' => match ($order['kind'] ?? 'bulk') {
                     'sample' => 'sample payment',
-                    'stock' => 'stock payment',
                     default => strtolower(OrderPayment::KINDS[$payment['kind']] ?? $payment['kind']),
                 },
                 'amount_cents' => $payment['amount_cents'],

@@ -60,7 +60,7 @@ final class AdminApiTest extends IntegrationTestCase
         self::assertSame(200, $saved->status(), $saved->body());
         self::assertSame(['54000', null], array_column($saved->decoded()['data'], 'postal_code'));
         self::assertSame('Sufiabad Stop, 18-KM Ferozepur Road, Lahore 54000, Pakistan', \App\Core\Format::companyAddress($saved->decoded()['data'][0]));
-        self::assertSame('21-KM Ferozepur Road, Lahore', \App\Core\Format::companyAddress($saved->decoded()['data'][1], false));
+        self::assertSame('21-KM Ferozepur Road, Lahore, Pakistan', \App\Core\Format::companyAddress($saved->decoded()['data'][1]));
 
         $bad = $this->send('PUT', '/v1/admin/settings/addresses', ['addresses' => [
             ['label' => 'Factory', 'line' => 'Road', 'city' => 'Lahore', 'postal_code' => '<54000>', 'country' => 'Pakistan'],
