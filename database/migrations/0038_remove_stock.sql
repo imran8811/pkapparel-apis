@@ -1,7 +1,7 @@
 -- The stock module is removed (owner decision 2026-12-01): the stock pages, listings, cart, orders, accounts and settings
--- go, with their tables and columns. Visitors from Pakistan see the website's /retail page instead. Every stock order and
--- stock account was test data, so they are deleted, not kept: every order of kind "stock", every account opened on the
--- stock pages (customers.channel "stock") and every other order of those accounts (an account with orders cannot be
+-- go, with their tables and columns. Visitors from Pakistan are blocked again by the website. Every stock order and stock
+-- account was test data, so they are deleted, not kept: every order of kind "stock", every account opened on the stock
+-- pages (customers.channel "stock") and every other order of those accounts (an account with orders cannot be
 -- deleted). Their lines, payments, timeline, shipments, documents and reviews go with them, as do the accounts'
 -- addresses, carts and email links. Invoices and quotations made out to those accounts stay, without the link.
 --
