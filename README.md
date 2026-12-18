@@ -170,6 +170,14 @@ When a buyer sends artwork, sizes and colors and asks for prices (owner request 
 - **Steps:** `POST …/{id}/send {to, message?}` emails the buyer's PDF (up to 5 addresses; replies go to `MAIL_ADMIN_TO`); a quotation made from a quote request (`inquiry_id`) moves that inquiry to "Quote sent". `…/status {status: open|accepted|declined}` records the buyer's answer; `…/duplicate` starts a revised quotation dated today. `GET …/defaults` gives the new-quotation form its dates, terms, delivery time and latest exchange rates.
 - **Editing:** while open (accepted and declined ones are reopened first); the number stays. Stages: not sent, sent, expired (open and past its validity date), accepted, declined.
 
+### Price calculation defaults (`/v1/admin/price-defaults`)
+
+The default values of the admin's Price calculation page (owner request 2026-12-17), where staff work out a price per piece for a buyer's quotation. `App\Services\PriceDefaults`; no table and no migration: each product is one row of `settings`, named `price-defaults:{product}`.
+
+- **Products:** a department (`men`, `women`, `boys`, `girls`; the shop itself has only Men and Women) and a kind of garment from `ProductTypes::KINDS`, e.g. `men-jeans-pant`. The website lists which products it shows and has starting values for each; only what an admin saved is stored here.
+- **Values:** the sizes (1–20, in their order), the first big size (`big_from`, not the first size; null for one price for every size), the fabric, its unit and rate, the fabric per piece for regular and for big sizes, the same costs per piece as a quotation, the profit and shipping. Amounts are paisa (`…_cents`), decimals stay as typed. The prices are worked out on the website, like a quotation's (`Quotations::price`).
+- **Access:** `GET` (sales staff and admins) returns `{products: {…}}` with each saved product's values, `saved_at` and `saved_by`. `PUT …/{product}` (admins only) checks and saves one product's values for all staff.
+
 ### Quote requests, samples and reviews
 
 - **Files on quote requests:** the website uploads each file alone to `POST /v1/inquiry-files` (at most 4 MB, 30 per hour per visitor).

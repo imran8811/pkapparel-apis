@@ -235,6 +235,10 @@ return static function (Router $router): void {
             $router->post('/quotations/{id:\d+}/status', [Admin\QuotationController::class, 'status']);
             $router->post('/quotations/{id:\d+}/duplicate', [Admin\QuotationController::class, 'duplicate']);
 
+            // Price calculation: each product's default values (sales staff and admins read them; admins save them).
+            $router->get('/price-defaults', [Admin\PriceDefaultsController::class, 'index']);
+            $router->put('/price-defaults/{product:[a-z-]+}', [Admin\PriceDefaultsController::class, 'update']);
+
             $router->get('/payments', [Admin\PaymentController::class, 'index']);
             $router->post('/payments/{id:\d+}/confirm', [Admin\PaymentController::class, 'confirm']);
             $router->post('/payments/{id:\d+}/reject', [Admin\PaymentController::class, 'reject']);

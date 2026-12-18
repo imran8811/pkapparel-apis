@@ -34,6 +34,26 @@ final class Settings
         return $value === null ? $default : self::decode((string) $value);
     }
 
+    /**
+     * The settings whose names start with $prefix, keyed by the rest of the name, in name order:
+     * withPrefix('price-defaults:') gives ['men-jeans-pant' => […], …].
+     *
+     * @return array<string, mixed>
+     */
+    public function withPrefix(string $prefix): array
+    {
+        // "!" escapes LIKE's wildcards, so the prefix is matched as written.
+        $pattern = strtr($prefix, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        $rows = $this->db->fetchAll("SELECT name, value FROM settings WHERE name LIKE ? ESCAPE '!' ORDER BY name", [$pattern]);
+
+        $settings = [];
+        foreach ($rows as $row) {
+            $settings[substr((string) $row['name'], strlen($prefix))] = self::decode((string) $row['value']);
+        }
+
+        return $settings;
+    }
+
     public function set(string $name, mixed $value, bool $public = false): void
     {
         $this->db->execute(

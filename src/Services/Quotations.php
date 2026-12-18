@@ -292,8 +292,11 @@ final class Quotations
         return ['fabric_cost_cents' => $fabric, 'cost_cents' => $cost, 'profit_cents' => $profit, 'price_cents' => $price, 'unit_price_cents' => $unit];
     }
 
-    /** "1.35" with 3 places → 1350: a decimal typed in, as a whole number of its smallest unit (half up), without floats. */
-    private static function scaled(string $value, int $places): int
+    /**
+     * "1.35" with 3 places → 1350: a decimal typed in, as a whole number of its smallest unit (half up), without floats.
+     * Also used by PriceDefaults.
+     */
+    public static function scaled(string $value, int $places): int
     {
         $value = trim($value);
         if (preg_match('/^(\d*)(?:\.(\d*))?$/', $value, $match) !== 1 || ($match[1] === '' && ($match[2] ?? '') === '')) {
@@ -488,8 +491,8 @@ final class Quotations
         return $styles;
     }
 
-    /** A decimal sent as a number (1.35) or text (" 1.35 ") → "1.35"; empty → null. */
-    private static function decimalInput(mixed $value): mixed
+    /** A decimal sent as a number (1.35) or text (" 1.35 ") → "1.35"; empty → null. Also used by PriceDefaults. */
+    public static function decimalInput(mixed $value): mixed
     {
         if (is_int($value) || is_float($value)) {
             return rtrim(rtrim(sprintf('%.6F', $value), '0'), '.');
