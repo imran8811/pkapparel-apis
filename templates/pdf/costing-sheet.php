@@ -1,7 +1,8 @@
 <?php
 /**
  * A quotation's costing sheet, for staff (never sent to the buyer): how each style's price was made, the styles side
- * by side (six per table) with the fabric, every cost, the profit and the prices. Costs no style has are left out.
+ * by side (six per table) with the fabric, the fabrics of other parts (a polo's collar), every cost, the profit and
+ * the prices. Costs no style has are left out.
  * A4 landscape, rendered by dompdf: tables for layout, DejaVu Sans.
  * Variables: $quotation (Quotations::present), $company, $contact, $website, $pages, $logo (data URI), $e (escaper).
  */
@@ -20,6 +21,27 @@ $buyer = $quotation['buyer'];
 $buyerName = $buyer['company'] ?? $buyer['contact_name'] ?? '';
 $any = static fn (callable $test): bool => array_filter($styles, $test) !== [];
 $hasFabric = $any(static fn (array $s): bool => $s['fabric_rate_cents'] > 0);
+// Fabrics for other parts (a polo's collar, a hoodie's hood): one row per part in each table of six styles.
+$partsOf = static function (array $chunk): array {
+    $parts = [];
+    foreach ($chunk as $style) {
+        foreach ($style['other_fabrics'] as $other) {
+            $parts[mb_strtolower($other['part'])] ??= $other['part'];
+        }
+    }
+
+    return $parts;
+};
+$otherFabric = static function (array $style, string $name): ?array {
+    foreach ($style['other_fabrics'] as $other) {
+        if (mb_strtolower($other['part']) === $name) {
+            return $other;
+        }
+    }
+
+    return null;
+};
+$allFabrics = static fn (array $style): int => $style['fabric_cost_cents'] + array_sum(array_column($style['other_fabrics'], 'cost_cents'));
 $hasShipping = $any(static fn (array $s): bool => $s['shipping_cents'] > 0);
 $costs = array_filter(Quotations::COSTS, static fn (string $key): bool => $any(static fn (array $s): bool => $s["{$key}_cents"] > 0), ARRAY_FILTER_USE_KEY);
 $chunks = array_chunk($styles, 6, true);
@@ -106,6 +128,7 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
 
 <?php foreach ($chunks as $chunk): ?>
   <?php $width = sprintf('%.2F%%', 78 / 6); ?>
+  <?php $parts = $partsOf($chunk); ?>
   <table class="sheet" style="margin-top: 10px;">
     <thead>
       <tr>
@@ -131,7 +154,7 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
       <?php endif; ?>
 
       <?php if ($hasFabric): ?>
-        <tr class="section"><td colspan="7">Fabric</td></tr>
+        <tr class="section"><td colspan="7"><?= $parts !== [] ? 'Body fabric' : 'Fabric' ?></td></tr>
         <tr>
           <td class="k">Rate</td>
           <?php foreach ($chunk as $style): ?><td><?= $style['fabric_rate_cents'] > 0 ? $e($rupees($style['fabric_rate_cents'])) . ' / ' . $e($style['fabric_unit']) : '—' ?></td><?php endforeach; ?>
@@ -145,6 +168,31 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
         <tr>
           <td class="k"><strong>Fabric cost</strong> <span class="muted">(rate × consumption)</span></td>
           <?php foreach ($chunk as $style): ?><td><strong><?= $style['fabric_cost_cents'] > 0 ? $e($rupees($style['fabric_cost_cents'])) : '—' ?></strong></td><?php endforeach; ?>
+          <?php for ($i = count($chunk); $i < 6; $i++): ?><td></td><?php endfor; ?>
+        </tr>
+      <?php endif; ?>
+
+      <?php if ($parts !== []): ?>
+        <tr class="section"><td colspan="7">Other fabrics</td></tr>
+        <?php foreach ($parts as $name => $part): ?>
+          <tr>
+            <td class="k"><?= $e($part) ?></td>
+            <?php foreach ($chunk as $style): ?>
+              <?php $other = $otherFabric($style, $name); ?>
+              <td>
+                <?= $other !== null && $other['cost_cents'] > 0 ? $e($rupees($other['cost_cents'])) : '—' ?>
+                <?php if ($other !== null): ?>
+                  <?php $how = array_filter([$other['fabric'], $other['rate_cents'] > 0 ? sprintf('%s / %s × %s %s', $rupees($other['rate_cents']), $other['unit'], $other['consumption'], $other['unit']) : null]); ?>
+                  <?php if ($how !== []): ?><span class="sub"><?= $e(implode(' · ', $how)) ?></span><?php endif; ?>
+                <?php endif; ?>
+              </td>
+            <?php endforeach; ?>
+            <?php for ($i = count($chunk); $i < 6; $i++): ?><td></td><?php endfor; ?>
+          </tr>
+        <?php endforeach; ?>
+        <tr>
+          <td class="k"><strong>All fabrics</strong></td>
+          <?php foreach ($chunk as $style): ?><td><strong><?= $allFabrics($style) > 0 ? $e($rupees($allFabrics($style))) : '—' ?></strong></td><?php endforeach; ?>
           <?php for ($i = count($chunk); $i < 6; $i++): ?><td></td><?php endfor; ?>
         </tr>
       <?php endif; ?>

@@ -18,8 +18,9 @@ use App\Models\Settings;
  * Quotations staff make in the admin when a buyer sends artwork, sizes and colors and asks for prices
  * (Admin → Quotations, QT-2026-00001). A quotation has one or more styles, each costed per piece in rupees:
  *
- *   fabric = fabric rate × consumption per piece (metres, yards or kilograms)
- *   cost   = fabric + cutting + stitching + washing + packing + printing + embroidery + accessories + overhead + extra
+ *   fabric = fabric rate × consumption per piece (metres, yards or kilograms), for the main (body) fabric and for each
+ *            part in another fabric (a polo's collar in 2×2 rib, a hoodie's hood), each to the paisa
+ *   cost   = the fabrics + cutting + stitching + washing + packing + printing + embroidery + accessories + overhead + extra
  *   profit = a percentage of the cost, or an amount per piece
  *   price  = cost + profit + shipping per piece (no profit on the shipping), quoted in rupees (rounded to the rupee),
  *            or in US dollars, euros or pounds at the exchange rate typed in (rupees for 1 unit; rounded to the cent)
@@ -49,6 +50,9 @@ final class Quotations
     public const STAGES = ['draft' => 'Not sent', 'sent' => 'Sent', 'expired' => 'Expired', 'accepted' => 'Accepted', 'declined' => 'Declined'];
 
     private const MAX_STYLES = 50;
+
+    /** Fabrics for other parts of one style, besides the main fabric (owner request 2026-12-24). */
+    private const MAX_OTHER_FABRICS = 10;
 
     /** One cost per piece: up to Rs 1,000,000. */
     private const MAX_COST_CENTS = 100_000_000;
@@ -261,20 +265,24 @@ final class Quotations
 
     /**
      * A style's prices, worked out in whole paisa and cents so the admin form shows exactly the same:
-     * the fabric rounds to the paisa, a percentage profit to the paisa, a rupee price to the rupee and a price in
+     * each fabric rounds to the paisa, a percentage profit to the paisa, a rupee price to the rupee and a price in
      * another currency to the cent (halves up). The shipping per piece is added after the profit, so no profit is
      * charged on it.
      *
-     * @param array<string, mixed> $style fabric_rate_cents, fabric_consumption ("1.35"), the COSTS as {key}_cents,
-     *                                    profit_type (percent|amount), profit_percent ("15") or profit_cents,
-     *                                    shipping_cents
+     * @param array<string, mixed> $style fabric_rate_cents, fabric_consumption ("1.35"), other_fabrics (a list of
+     *                                    {rate_cents, consumption}), the COSTS as {key}_cents, profit_type
+     *                                    (percent|amount), profit_percent ("15") or profit_cents, shipping_cents
      * @param string|null $exchangeRate rupees for 1 unit of $currency ("280.5"); unused for PKR
      * @return array{fabric_cost_cents: int, cost_cents: int, profit_cents: int, price_cents: int, unit_price_cents: int}
+     *         fabric_cost_cents is the main fabric's; the cost includes the other fabrics too
      */
     public static function price(array $style, string $currency, ?string $exchangeRate): array
     {
-        $fabric = intdiv((int) ($style['fabric_rate_cents'] ?? 0) * self::scaled((string) ($style['fabric_consumption'] ?? '0'), 3) + 500, 1000);
+        $fabric = self::fabricCost((int) ($style['fabric_rate_cents'] ?? 0), (string) ($style['fabric_consumption'] ?? '0'));
         $cost = $fabric;
+        foreach ((array) ($style['other_fabrics'] ?? []) as $other) {
+            $cost += is_array($other) ? self::fabricCost((int) ($other['rate_cents'] ?? 0), (string) ($other['consumption'] ?? '0')) : 0;
+        }
         foreach (array_keys(self::COSTS) as $key) {
             $cost += (int) ($style["{$key}_cents"] ?? 0);
         }
@@ -290,6 +298,12 @@ final class Quotations
         }
 
         return ['fabric_cost_cents' => $fabric, 'cost_cents' => $cost, 'profit_cents' => $profit, 'price_cents' => $price, 'unit_price_cents' => $unit];
+    }
+
+    /** A fabric's cost per piece: the rate (paisa per metre, yard or kg) × the consumption ("1.35"), to the paisa. */
+    public static function fabricCost(int $rateCents, string $consumption): int
+    {
+        return intdiv($rateCents * self::scaled($consumption, 3) + 500, 1000);
     }
 
     /**
@@ -437,6 +451,8 @@ final class Quotations
             $raw['profit_percent'] = self::decimalInput($raw['profit_percent'] ?? null);
             $validator = Validator::make($raw, $rules);
             $field = static fn (string $name): string => "styles.{$index}.{$name}";
+            // Checked first, so their mistakes show together with the style's own.
+            $otherFabrics = self::otherFabrics($raw['other_fabrics'] ?? null, $field('other_fabrics'), $errors);
             if (!$validator->passes()) {
                 foreach ($validator->errors() as $name => $message) {
                     $errors[$field($name)] = $message === 'The format is not valid.' && isset($formats[$name]) ? $formats[$name] : $message;
@@ -457,6 +473,7 @@ final class Quotations
                 'fabric_rate_cents' => (int) ($data['fabric_rate_cents'] ?? 0),
                 'fabric_unit' => $text('fabric_unit') ?? 'm',
                 'fabric_consumption' => $text('fabric_consumption') ?? '0',
+                'other_fabrics' => $otherFabrics,
                 'extra_label' => $text('extra_label'),
                 'profit_type' => (string) $data['profit_type'],
                 'profit_percent' => $data['profit_type'] === 'percent' ? ($text('profit_percent') ?? '0') : null,
@@ -489,6 +506,90 @@ final class Quotations
         }
 
         return $styles;
+    }
+
+    /**
+     * A style's fabrics for other parts, besides the main fabric: a polo's collar in 2×2 rib, a hoodie's hood. Each has
+     * the part, the fabric's name (printed on the buyer's quotation, like the main fabric's), and is costed like the
+     * main fabric: rate × consumption, both given or both empty (e.g. collars the buyer supplies). Errors are keyed
+     * "styles.0.other_fabrics.1.rate_cents"…
+     *
+     * @param string $at the list's field, "styles.0.other_fabrics"
+     * @param array<string, string> $errors
+     * @return list<array{part: string, fabric: string|null, rate_cents: int, unit: string, consumption: string, cost_cents: int}>
+     */
+    private static function otherFabrics(mixed $input, string $at, array &$errors): array
+    {
+        if ($input === null || $input === []) {
+            return [];
+        }
+        if (!is_array($input) || !array_is_list($input)) {
+            $errors[$at] = 'The other fabrics are not valid.';
+
+            return [];
+        }
+        if (count($input) > self::MAX_OTHER_FABRICS) {
+            $errors[$at] = sprintf('A style can have at most %d other fabrics.', self::MAX_OTHER_FABRICS);
+
+            return [];
+        }
+
+        $rules = [
+            'part' => 'required|string|max:60',
+            'fabric' => 'nullable|string|max:200',
+            'rate_cents' => 'nullable|int|min:0|max:' . self::MAX_COST_CENTS,
+            'unit' => 'nullable|in:' . implode(',', array_keys(self::FABRIC_UNITS)),
+            'consumption' => ['nullable', 'string', 'regex:/^\d{1,4}(\.\d{1,3})?$/'],
+        ];
+        $fabrics = [];
+        $parts = [];
+        foreach ($input as $index => $raw) {
+            $raw = is_array($raw) ? $raw : [];
+            $raw['consumption'] = self::decimalInput($raw['consumption'] ?? null);
+            $validator = Validator::make($raw, $rules);
+            $field = static fn (string $name): string => "{$at}.{$index}.{$name}";
+            if (!$validator->passes()) {
+                foreach ($validator->errors() as $name => $message) {
+                    $errors[$field($name)] = match (true) {
+                        $name === 'part' && $message === 'This field is required.' => 'Enter the part, e.g. collar.',
+                        $name === 'consumption' && $message === 'The format is not valid.' => 'Enter the consumption per piece, e.g. 0.05 (up to 3 decimals).',
+                        default => $message,
+                    };
+                }
+                continue;
+            }
+            $data = $validator->validate();
+            $part = (string) $data['part'];
+            // One line per part, so the costing sheet has one row for it.
+            $name = mb_strtolower($part);
+            if (isset($parts[$name])) {
+                $errors[$field('part')] = 'This part is already listed above.';
+                continue;
+            }
+            $parts[$name] = true;
+
+            $rate = (int) ($data['rate_cents'] ?? 0);
+            // "0.040" → "0.04", as the main fabric's consumption comes back from its column.
+            $milli = self::scaled((string) ($data['consumption'] ?? ''), 3);
+            $consumption = rtrim(rtrim(sprintf('%d.%03d', intdiv($milli, 1000), $milli % 1000), '0'), '.');
+            if ($rate > 0 && $milli === 0) {
+                $errors[$field('consumption')] = 'Enter the fabric used for one piece.';
+            } elseif ($milli > 0 && $rate === 0) {
+                $errors[$field('rate_cents')] = 'Enter the fabric rate.';
+            }
+            $fabric = isset($data['fabric']) && $data['fabric'] !== '' ? (string) $data['fabric'] : null;
+
+            $fabrics[] = [
+                'part' => $part,
+                'fabric' => $fabric,
+                'rate_cents' => $rate,
+                'unit' => isset($data['unit']) ? (string) $data['unit'] : 'm',
+                'consumption' => $consumption,
+                'cost_cents' => self::fabricCost($rate, $consumption),
+            ];
+        }
+
+        return $fabrics;
     }
 
     /** A decimal sent as a number (1.35) or text (" 1.35 ") → "1.35"; empty → null. Also used by PriceDefaults. */

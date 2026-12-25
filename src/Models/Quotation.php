@@ -21,10 +21,10 @@ final class Quotation
         'incoterm', 'delivery_time', 'total_qty', 'total_cents', 'notes', 'terms', 'staff_notes',
     ];
 
-    /** A style's columns, in the order the service returns them. */
+    /** A style's columns, in the order the service returns them. other_fabrics is a JSON list (see decodeFabrics). */
     public const STYLE_COLUMNS = [
         'article_no', 'description', 'fabric', 'colors', 'sizes', 'details', 'qty',
-        'fabric_rate_cents', 'fabric_unit', 'fabric_consumption', 'fabric_cost_cents',
+        'fabric_rate_cents', 'fabric_unit', 'fabric_consumption', 'fabric_cost_cents', 'other_fabrics',
         'cutting_cents', 'stitching_cents', 'washing_cents', 'packing_cents', 'printing_cents', 'embroidery_cents',
         'accessories_cents', 'overhead_cents', 'extra_cents', 'extra_label', 'shipping_cents',
         'cost_cents', 'profit_type', 'profit_percent', 'profit_cents', 'price_cents', 'unit_price_cents', 'amount_cents',
@@ -189,6 +189,8 @@ final class Quotation
             foreach (self::STYLE_COLUMNS as $column) {
                 $row[$column] = $style[$column] ?? null;
             }
+            $others = array_values($style['other_fabrics'] ?? []);
+            $row['other_fabrics'] = $others === [] ? null : json_encode($others, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             $this->db->insert('quotation_styles', $row);
         }
     }
@@ -232,10 +234,41 @@ final class Quotation
         $style['amount_cents'] = $row['amount_cents'] === null ? null : (int) $row['amount_cents'];
         $style['fabric_unit'] = (string) $row['fabric_unit'];
         $style['fabric_consumption'] = self::decimal($row['fabric_consumption']);
+        $style['other_fabrics'] = self::decodeFabrics($row['other_fabrics']);
         $style['profit_type'] = (string) $row['profit_type'];
         $style['profit_percent'] = $row['profit_percent'] === null ? null : self::decimal($row['profit_percent']);
 
         return $style;
+    }
+
+    /**
+     * A style's fabrics for other parts (a polo's collar), in their order and with their keys in a fixed order: MySQL
+     * re-sorts the keys of a JSON object.
+     *
+     * @return list<array{part: string, fabric: string|null, rate_cents: int, unit: string, consumption: string, cost_cents: int}>
+     */
+    private static function decodeFabrics(mixed $json): array
+    {
+        $list = $json === null ? [] : json_decode((string) $json, true);
+        if (!is_array($list)) {
+            return [];
+        }
+        $fabrics = [];
+        foreach ($list as $fabric) {
+            if (!is_array($fabric)) {
+                continue;
+            }
+            $fabrics[] = [
+                'part' => (string) ($fabric['part'] ?? ''),
+                'fabric' => isset($fabric['fabric']) ? (string) $fabric['fabric'] : null,
+                'rate_cents' => (int) ($fabric['rate_cents'] ?? 0),
+                'unit' => (string) ($fabric['unit'] ?? 'm'),
+                'consumption' => (string) ($fabric['consumption'] ?? '0'),
+                'cost_cents' => (int) ($fabric['cost_cents'] ?? 0),
+            ];
+        }
+
+        return $fabrics;
     }
 
     /**

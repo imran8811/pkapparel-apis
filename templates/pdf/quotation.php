@@ -213,18 +213,20 @@ $termLines = array_values(array_filter(array_map('trim', preg_split('/\R/', (str
   <tbody>
     <?php foreach ($styles as $index => $style): ?>
       <?php
+      // The fabric, the fabrics of other parts ("Collar: Rib 2×2", never their costs), the colors and sizes.
       $specs = array_filter([
-          'Fabric' => $style['fabric'],
-          'Colors' => $style['colors'],
-          'Sizes' => $style['sizes'],
-      ], static fn (?string $value): bool => $value !== null && $value !== '');
+          ['Fabric', $style['fabric']],
+          ...array_map(static fn (array $other): array => [$other['part'], $other['fabric']], $style['other_fabrics']),
+          ['Colors', $style['colors']],
+          ['Sizes', $style['sizes']],
+      ], static fn (array $spec): bool => $spec[1] !== null && $spec[1] !== '');
       ?>
       <tr class="<?= $index % 2 === 1 ? 'alt' : '' ?>">
         <td class="muted"><?= $index + 1 ?></td>
         <td>
           <?php if ($style['article_no']): ?><span class="article"><?= $e($style['article_no']) ?></span><?php if ($style['description']): ?>&nbsp;&nbsp;<?php endif; ?><?php endif; ?>
           <?php if ($style['description']): ?><span class="desc"><?= $e($style['description']) ?></span><?php endif; ?>
-          <?php foreach ($specs as $label => $value): ?>
+          <?php foreach ($specs as [$label, $value]): ?>
             <div class="spec"><strong><?= $e($label) ?>:</strong> <?= $e($value) ?></div>
           <?php endforeach; ?>
           <?php if ($style['details']): ?><div class="spec"><?= nl2br($e($style['details'])) ?></div><?php endif; ?>

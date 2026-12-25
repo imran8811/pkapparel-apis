@@ -42,6 +42,27 @@ final class QuotationPriceTest extends TestCase
         self::assertSame([114750, 149750, 22463, 175213, 175200], array_values($price));
     }
 
+    public function testFabricsOfOtherPartsAreAddedToTheCost(): void
+    {
+        // A polo: Rs 1,100 per kg × 0.22 kg of pique = 242; its collar in 2×2 rib, Rs 950 per kg × 0.035 kg = 33.25;
+        // Rs 60 of stitching. Cost 335.25; 10% profit = 33.525 → 33.53; price 368.78 → Rs 369.
+        $polo = [
+            'fabric_rate_cents' => 110000, 'fabric_consumption' => '0.22',
+            'other_fabrics' => [['part' => 'Collar', 'rate_cents' => 95000, 'consumption' => '0.035']],
+            'stitching_cents' => 6000, 'profit_type' => 'percent', 'profit_percent' => '10',
+        ];
+        self::assertSame(
+            ['fabric_cost_cents' => 24200, 'cost_cents' => 33525, 'profit_cents' => 3353, 'price_cents' => 36878, 'unit_price_cents' => 36900],
+            Quotations::price($polo, 'PKR', null),
+            'fabric_cost_cents stays the main fabric\'s',
+        );
+        self::assertSame(3325, Quotations::fabricCost(95000, '0.035'));
+
+        // Each fabric rounds to the paisa on its own, so the costing sheet's lines add up: 0.5 + 0.5 paisa → 1 + 1.
+        $halves = ['fabric_rate_cents' => 1, 'fabric_consumption' => '0.5', 'other_fabrics' => [['rate_cents' => 1, 'consumption' => '0.5']], 'profit_type' => 'amount'];
+        self::assertSame(2, Quotations::price($halves, 'PKR', null)['cost_cents']);
+    }
+
     public function testProfitAsAnAmountAndRounding(): void
     {
         $style = ['profit_type' => 'amount', 'profit_cents' => 15000, 'fabric_consumption' => '2'] + self::JEANS;

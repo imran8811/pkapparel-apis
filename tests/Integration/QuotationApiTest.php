@@ -155,6 +155,75 @@ final class QuotationApiTest extends IntegrationTestCase
         self::assertSame([$revised['quotation_no']], array_column($this->send('GET', '/v1/admin/quotations', ['q' => 'test berg', 'status' => 'declined'], $token)->decoded()['data'], 'quotation_no'));
     }
 
+    public function testFabricsForOtherParts(): void
+    {
+        $token = $this->login('sales');
+        $input = $this->input();
+        $input['currency'] = 'PKR';
+        $input['exchange_rate'] = '';
+        $input['incoterm'] = 'EXW';
+        $input['styles'] = $this->polosAndHoodies();
+        $created = $this->send('POST', '/v1/admin/quotations', $input, $token);
+        self::assertSame(201, $created->status(), $created->body());
+        $quotation = $created->decoded()['data'];
+        $id = $quotation['id'];
+
+        [$polo, $hoodie] = $quotation['styles'];
+        // Pique Rs 1,100 per kg × 0.22 = 242 + collar Rs 950 × 0.035 = 33.25 + Rs 60 stitching = 335.25; 10% → Rs 369.
+        self::assertSame([['part' => 'Collar', 'fabric' => 'Rib 2×2', 'rate_cents' => 95000, 'unit' => 'kg', 'consumption' => '0.035', 'cost_cents' => 3325]], $polo['other_fabrics']);
+        self::assertSame(24200, $polo['fabric_cost_cents'], 'The main fabric alone');
+        self::assertSame(33525, $polo['cost_cents']);
+        self::assertSame(36900, $polo['unit_price_cents']);
+        // Fleece 715 + hood lining 72 + rib 40 + Rs 120 stitching = 947, + Rs 150 profit = Rs 1,097.
+        self::assertSame(['Hood lining', 'Cuffs and waistband'], array_column($hoodie['other_fabrics'], 'part'));
+        self::assertSame([7200, 4000], array_column($hoodie['other_fabrics'], 'cost_cents'));
+        self::assertSame('0.04', $hoodie['other_fabrics'][1]['consumption'], 'Typed as 0.040');
+        self::assertNull($hoodie['other_fabrics'][0]['fabric'], 'The fabric\'s name is optional');
+        self::assertSame(94700, $hoodie['cost_cents']);
+        self::assertSame(109700, $hoodie['unit_price_cents']);
+        self::assertSame(500 * 36900 + 300 * 109700, $quotation['total_cents']);
+
+        $shown = $this->send('GET', "/v1/admin/quotations/{$id}", null, $token)->decoded()['data'];
+        self::assertSame([$polo['other_fabrics'], $hoodie['other_fabrics']], array_column($shown['styles'], 'other_fabrics'), 'The same after the database');
+        self::assertStringStartsWith('%PDF', $this->send('GET', "/v1/admin/quotations/{$id}/pdf", null, $token)->body());
+        self::assertStringStartsWith('%PDF', $this->send('GET', "/v1/admin/quotations/{$id}/costing", null, $token)->body());
+
+        $copy = $this->send('POST', "/v1/admin/quotations/{$id}/duplicate", null, $token)->decoded()['data'];
+        self::assertSame(array_column($shown['styles'], 'other_fabrics'), array_column($copy['styles'], 'other_fabrics'), 'A copy keeps them');
+        self::assertSame(array_column($shown['styles'], 'unit_price_cents'), array_column($copy['styles'], 'unit_price_cents'));
+
+        // Saved without them (e.g. by the website before this change), the style has none and costs less.
+        unset($input['styles'][0]['other_fabrics']);
+        $saved = $this->send('PUT', "/v1/admin/quotations/{$id}", $input, $token)->decoded()['data'];
+        self::assertSame([], $saved['styles'][0]['other_fabrics']);
+        self::assertSame(30200, $saved['styles'][0]['cost_cents']);
+        self::assertCount(2, $saved['styles'][1]['other_fabrics']);
+
+        $wrong = $input;
+        $wrong['styles'][0]['other_fabrics'] = [
+            ['part' => '', 'fabric' => 'Rib 2×2', 'rate_cents' => 95000, 'unit' => 'kg', 'consumption' => '0.035'],
+            ['part' => 'Collar', 'rate_cents' => 95000, 'unit' => 'kg', 'consumption' => ''],
+            ['part' => 'collar', 'rate_cents' => 0, 'unit' => 'kg', 'consumption' => '0.02'],
+            ['part' => 'Cuffs', 'rate_cents' => 95000, 'unit' => 'kg', 'consumption' => '0.0355'],
+            ['part' => 'Placket', 'rate_cents' => 0, 'unit' => 'kg', 'consumption' => '0.01'],
+            ['part' => 'Pocket', 'rate_cents' => 95000, 'unit' => 'bale', 'consumption' => '0.01'],
+            ['part' => 'Sleeve cuffs', 'fabric' => 'Flat-knit, supplied by the buyer', 'unit' => 'kg'],
+        ];
+        $wrong['styles'][1]['other_fabrics'] = array_fill(0, 11, ['part' => 'Rib', 'rate_cents' => 100, 'unit' => 'kg', 'consumption' => '1']);
+        $response = $this->send('PUT', "/v1/admin/quotations/{$id}", $wrong, $token);
+        self::assertSame(422, $response->status());
+        $fields = $response->decoded()['error']['fields'];
+        self::assertSame('Enter the part, e.g. collar.', $fields['styles.0.other_fabrics.0.part'] ?? null);
+        self::assertSame('Enter the fabric used for one piece.', $fields['styles.0.other_fabrics.1.consumption'] ?? null);
+        self::assertStringContainsString('already listed', $fields['styles.0.other_fabrics.2.part'] ?? '', 'The same part in another case');
+        self::assertStringContainsString('0.05', $fields['styles.0.other_fabrics.3.consumption'] ?? '');
+        self::assertSame('Enter the fabric rate.', $fields['styles.0.other_fabrics.4.rate_cents'] ?? null);
+        self::assertArrayHasKey('styles.0.other_fabrics.5.unit', $fields);
+        self::assertArrayNotHasKey('styles.0.other_fabrics.6.part', $fields, 'A part with no cost, e.g. supplied by the buyer, is fine');
+        self::assertStringContainsString('at most 10', $fields['styles.1.other_fabrics'] ?? '');
+        self::assertCount(7, $fields, json_encode($fields));
+    }
+
     public function testExpiredAndValidation(): void
     {
         $token = $this->login('sales');
@@ -232,6 +301,30 @@ final class QuotationApiTest extends IntegrationTestCase
             'notes' => 'Prices for the first order.',
             'terms' => "Prices are per piece.\nValid for 14 days.",
             'staff_notes' => 'Fabric rate from Kohinoor, 15 Nov.',
+        ];
+    }
+
+    /** @return list<array<string, mixed>> a polo with its collar in 2×2 rib, and a hoodie with a lined hood and rib cuffs */
+    private function polosAndHoodies(): array
+    {
+        $none = ['cutting_cents' => 0, 'washing_cents' => 0, 'packing_cents' => 0, 'printing_cents' => 0, 'embroidery_cents' => 0, 'accessories_cents' => 0, 'overhead_cents' => 0, 'extra_cents' => 0];
+
+        return [
+            [
+                'article_no' => 'BER-P100', 'description' => 'Pique polo shirt', 'fabric' => '220 gsm cotton pique', 'colors' => 'Navy', 'sizes' => 'S-XXL', 'details' => '', 'qty' => 500,
+                'fabric_rate_cents' => 110000, 'fabric_unit' => 'kg', 'fabric_consumption' => '0.22',
+                'other_fabrics' => [['part' => ' Collar ', 'fabric' => 'Rib 2×2', 'rate_cents' => 95000, 'unit' => 'kg', 'consumption' => '0.035']],
+                'stitching_cents' => 6000, 'profit_type' => 'percent', 'profit_percent' => '10',
+            ] + $none,
+            [
+                'article_no' => 'BER-H200', 'description' => 'Pullover hoodie', 'fabric' => '320 gsm brushed fleece', 'colors' => 'Grey melange', 'sizes' => 'S-XL', 'details' => '', 'qty' => 300,
+                'fabric_rate_cents' => 130000, 'fabric_unit' => 'kg', 'fabric_consumption' => '0.55',
+                'other_fabrics' => [
+                    ['part' => 'Hood lining', 'fabric' => '', 'rate_cents' => 90000, 'unit' => 'kg', 'consumption' => '0.08'],
+                    ['part' => 'Cuffs and waistband', 'fabric' => 'Rib 1×1', 'rate_cents' => 100000, 'unit' => 'kg', 'consumption' => '0.040'],
+                ],
+                'stitching_cents' => 12000, 'profit_type' => 'amount', 'profit_cents' => 15000,
+            ] + $none,
         ];
     }
 
