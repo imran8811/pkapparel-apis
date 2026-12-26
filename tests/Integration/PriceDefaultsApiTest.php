@@ -114,6 +114,14 @@ final class PriceDefaultsApiTest extends IntegrationTestCase
         self::assertArrayHasKey('profit_percent', $problems(['profit_percent' => '15%']));
         self::assertArrayHasKey('stitching_cents', $problems(['stitching_cents' => -100]));
 
+        self::assertArrayHasKey('accessories.0.carton_pieces', $problems(['accessories' => [['name' => 'Carton box', 'carton_cents' => 30000]]]));
+
+        // Accessories one by one: their total replaces the one amount.
+        $items = $this->input(['accessories' => [['name' => 'Brand label', 'cents' => 800], ['name' => 'Carton box', 'carton_cents' => 30000, 'carton_pieces' => 50]]]);
+        $listed = $this->send('PUT', '/v1/admin/price-defaults/men-jeans-pant', $items, $admin)->decoded()['data'];
+        self::assertSame(['Brand label', 'Carton box'], array_column($listed['accessories'], 'name'));
+        self::assertSame(1400, $listed['accessories_cents']);
+
         // No big sizes: one price for every size, so no fabric is needed for big sizes.
         $tees = $this->input([
             'sizes' => ['S', 'M', 'L', 'XL'],

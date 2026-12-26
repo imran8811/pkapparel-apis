@@ -20,6 +20,7 @@ use App\Models\Settings;
  *
  *   fabric = fabric rate × consumption per piece (metres, yards or kilograms), for the main (body) fabric and for each
  *            part in another fabric (a polo's collar in 2×2 rib, a hoodie's hood), each to the paisa
+ *   accessories = brand label, care label, hang tag, poly bag…, each per piece; a carton box is its price ÷ the pieces in it
  *   cost   = the fabrics + cutting + stitching + washing + packing + printing + embroidery + accessories + overhead + extra
  *   profit = a percentage of the cost, or an amount per piece
  *   price  = cost + profit + shipping per piece (no profit on the shipping), quoted in rupees (rounded to the rupee),
@@ -39,7 +40,8 @@ final class Quotations
         'cutting' => 'Cutting',
         'stitching' => 'Stitching',
         'washing' => 'Washing',
-        'packing' => 'Packing',
+        // The work only: the poly bag and the carton are accessories (owner's choice 2026-12-25).
+        'packing' => 'Packing labour',
         'printing' => 'Printing',
         'embroidery' => 'Embroidery',
         'accessories' => 'Accessories',
@@ -53,6 +55,9 @@ final class Quotations
 
     /** Fabrics for other parts of one style, besides the main fabric (owner request 2026-12-24). */
     private const MAX_OTHER_FABRICS = 10;
+
+    /** Accessories of one style: the form's own list and the ones staff name (owner request 2026-12-25). */
+    private const MAX_ACCESSORIES = 30;
 
     /** One cost per piece: up to Rs 1,000,000. */
     private const MAX_COST_CENTS = 100_000_000;
@@ -453,6 +458,7 @@ final class Quotations
             $field = static fn (string $name): string => "styles.{$index}.{$name}";
             // Checked first, so their mistakes show together with the style's own.
             $otherFabrics = self::otherFabrics($raw['other_fabrics'] ?? null, $field('other_fabrics'), $errors);
+            $accessories = self::accessories($raw['accessories'] ?? null, $field('accessories'), $errors);
             if (!$validator->passes()) {
                 foreach ($validator->errors() as $name => $message) {
                     $errors[$field($name)] = $message === 'The format is not valid.' && isset($formats[$name]) ? $formats[$name] : $message;
@@ -482,6 +488,11 @@ final class Quotations
             ];
             foreach (array_keys(self::COSTS) as $key) {
                 $style["{$key}_cents"] = (int) ($data["{$key}_cents"] ?? 0);
+            }
+            // Without a list (an older quotation or website), the accessories are the one amount sent.
+            $style['accessories'] = $accessories;
+            if ($accessories !== []) {
+                $style['accessories_cents'] = array_sum(array_column($accessories, 'cents'));
             }
 
             $hasRate = $style['fabric_rate_cents'] > 0;
@@ -590,6 +601,78 @@ final class Quotations
         }
 
         return $fabrics;
+    }
+
+    /**
+     * Accessories one by one: each has a name (once per list) and its cost per piece. A carton box has carton_cents, the
+     * price of one carton, and carton_pieces, the pieces in it: its cost per piece is worked out here, to the paisa.
+     * Errors are keyed "styles.0.accessories.1.cents"… Also used by PriceDefaults.
+     *
+     * @param string $at the list's field, "styles.0.accessories"
+     * @param array<string, string> $errors
+     * @return list<array{name: string, cents: int, carton_cents: int|null, carton_pieces: int|null}>
+     */
+    public static function accessories(mixed $input, string $at, array &$errors): array
+    {
+        if ($input === null || $input === []) {
+            return [];
+        }
+        if (!is_array($input) || !array_is_list($input)) {
+            $errors[$at] = 'The accessories are not valid.';
+
+            return [];
+        }
+        if (count($input) > self::MAX_ACCESSORIES) {
+            $errors[$at] = sprintf('There can be at most %d accessories.', self::MAX_ACCESSORIES);
+
+            return [];
+        }
+
+        $rules = [
+            'name' => 'required|string|max:60',
+            'cents' => 'nullable|int|min:0|max:' . self::MAX_COST_CENTS,
+            'carton_cents' => 'nullable|int|min:0|max:' . self::MAX_COST_CENTS,
+            'carton_pieces' => 'nullable|int|min:1|max:100000',
+        ];
+        $items = [];
+        $names = [];
+        foreach ($input as $index => $raw) {
+            $validator = Validator::make(is_array($raw) ? $raw : [], $rules);
+            $field = static fn (string $name): string => "{$at}.{$index}.{$name}";
+            if (!$validator->passes()) {
+                foreach ($validator->errors() as $name => $message) {
+                    $errors[$field($name)] = $name === 'name' && $message === 'This field is required.' ? "Enter the item's name." : $message;
+                }
+                continue;
+            }
+            $data = $validator->validate();
+            $name = (string) $data['name'];
+            // One line per item, so the costing sheet has one row for it.
+            if (isset($names[mb_strtolower($name)])) {
+                $errors[$field('name')] = 'This item is already in the list.';
+                continue;
+            }
+            $names[mb_strtolower($name)] = true;
+
+            $carton = (int) ($data['carton_cents'] ?? 0);
+            $pieces = (int) ($data['carton_pieces'] ?? 0);
+            if ($carton > 0 && $pieces === 0) {
+                $errors[$field('carton_pieces')] = 'Enter the pieces in one carton.';
+                continue;
+            }
+            if ($pieces > 0 && $carton === 0) {
+                $errors[$field('carton_cents')] = 'Enter the price of one carton.';
+                continue;
+            }
+            $items[] = [
+                'name' => $name,
+                'cents' => $pieces > 0 ? intdiv(2 * $carton + $pieces, 2 * $pieces) : (int) ($data['cents'] ?? 0),
+                'carton_cents' => $pieces > 0 ? $carton : null,
+                'carton_pieces' => $pieces > 0 ? $pieces : null,
+            ];
+        }
+
+        return $items;
     }
 
     /** A decimal sent as a number (1.35) or text (" 1.35 ") → "1.35"; empty → null. Also used by PriceDefaults. */

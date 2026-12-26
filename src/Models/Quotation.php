@@ -21,12 +21,12 @@ final class Quotation
         'incoterm', 'delivery_time', 'total_qty', 'total_cents', 'notes', 'terms', 'staff_notes',
     ];
 
-    /** A style's columns, in the order the service returns them. other_fabrics is a JSON list (see decodeFabrics). */
+    /** A style's columns, in the order the service returns them. other_fabrics and accessories are JSON lists. */
     public const STYLE_COLUMNS = [
         'article_no', 'description', 'fabric', 'colors', 'sizes', 'details', 'qty',
         'fabric_rate_cents', 'fabric_unit', 'fabric_consumption', 'fabric_cost_cents', 'other_fabrics',
         'cutting_cents', 'stitching_cents', 'washing_cents', 'packing_cents', 'printing_cents', 'embroidery_cents',
-        'accessories_cents', 'overhead_cents', 'extra_cents', 'extra_label', 'shipping_cents',
+        'accessories_cents', 'accessories', 'overhead_cents', 'extra_cents', 'extra_label', 'shipping_cents',
         'cost_cents', 'profit_type', 'profit_percent', 'profit_cents', 'price_cents', 'unit_price_cents', 'amount_cents',
     ];
 
@@ -189,8 +189,10 @@ final class Quotation
             foreach (self::STYLE_COLUMNS as $column) {
                 $row[$column] = $style[$column] ?? null;
             }
-            $others = array_values($style['other_fabrics'] ?? []);
-            $row['other_fabrics'] = $others === [] ? null : json_encode($others, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            foreach (['other_fabrics', 'accessories'] as $column) {
+                $list = array_values($style[$column] ?? []);
+                $row[$column] = $list === [] ? null : json_encode($list, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            }
             $this->db->insert('quotation_styles', $row);
         }
     }
@@ -235,6 +237,7 @@ final class Quotation
         $style['fabric_unit'] = (string) $row['fabric_unit'];
         $style['fabric_consumption'] = self::decimal($row['fabric_consumption']);
         $style['other_fabrics'] = self::decodeFabrics($row['other_fabrics']);
+        $style['accessories'] = self::decodeAccessories($row['accessories']);
         $style['profit_type'] = (string) $row['profit_type'];
         $style['profit_percent'] = $row['profit_percent'] === null ? null : self::decimal($row['profit_percent']);
 
@@ -269,6 +272,23 @@ final class Quotation
         }
 
         return $fabrics;
+    }
+
+    /**
+     * A style's accessories one by one, like decodeFabrics; none when the style has only their total.
+     *
+     * @return list<array{name: string, cents: int, carton_cents: int|null, carton_pieces: int|null}>
+     */
+    private static function decodeAccessories(mixed $json): array
+    {
+        $list = $json === null ? [] : json_decode((string) $json, true);
+
+        return array_map(static fn (array $item): array => [
+            'name' => (string) ($item['name'] ?? ''),
+            'cents' => (int) ($item['cents'] ?? 0),
+            'carton_cents' => isset($item['carton_cents']) ? (int) $item['carton_cents'] : null,
+            'carton_pieces' => isset($item['carton_pieces']) ? (int) $item['carton_pieces'] : null,
+        ], array_values(array_filter(is_array($list) ? $list : [], is_array(...))));
     }
 
     /**

@@ -224,6 +224,58 @@ final class QuotationApiTest extends IntegrationTestCase
         self::assertCount(7, $fields, json_encode($fields));
     }
 
+    public function testAccessoriesOneByOne(): void
+    {
+        $token = $this->login('sales');
+        $input = $this->input();
+        $input['currency'] = 'PKR';
+        $input['exchange_rate'] = '';
+        // Rs 8 + 3.50 + a carton of Rs 300 for 49 pieces (6.1224… → 6.12) + a zipper the buyer supplies = Rs 17.62.
+        $input['styles'][0]['accessories'] = [
+            ['name' => ' Brand label ', 'cents' => 800],
+            ['name' => 'Care label', 'cents' => 350],
+            ['name' => 'Carton box', 'cents' => 99999, 'carton_cents' => 30000, 'carton_pieces' => 49],
+            ['name' => 'Zipper', 'cents' => 0],
+        ];
+        $created = $this->send('POST', '/v1/admin/quotations', $input, $token);
+        self::assertSame(201, $created->status(), $created->body());
+        $quotation = $created->decoded()['data'];
+        $id = $quotation['id'];
+        [$jeans, $chino] = $quotation['styles'];
+        self::assertSame([
+            ['name' => 'Brand label', 'cents' => 800, 'carton_cents' => null, 'carton_pieces' => null],
+            ['name' => 'Care label', 'cents' => 350, 'carton_cents' => null, 'carton_pieces' => null],
+            ['name' => 'Carton box', 'cents' => 612, 'carton_cents' => 30000, 'carton_pieces' => 49],
+            ['name' => 'Zipper', 'cents' => 0, 'carton_cents' => null, 'carton_pieces' => null],
+        ], $jeans['accessories'], 'In order, after the database');
+        self::assertSame(1762, $jeans['accessories_cents'], 'Their total replaces the amount sent');
+        self::assertSame(149750 - 6000 + 1762, $jeans['cost_cents']);
+        self::assertSame([], $chino['accessories']);
+        self::assertSame(8000, $chino['accessories_cents'], 'Without a list, the one amount stays');
+
+        self::assertStringStartsWith('%PDF', $this->send('GET', "/v1/admin/quotations/{$id}/costing", null, $token)->body());
+        $copy = $this->send('POST', "/v1/admin/quotations/{$id}/duplicate", null, $token)->decoded()['data'];
+        foreach (['accessories', 'accessories_cents', 'cost_cents'] as $key) {
+            self::assertSame(array_column($quotation['styles'], $key), array_column($copy['styles'], $key), "A copy keeps {$key}");
+        }
+
+        $input['styles'][0]['accessories'] = [
+            ['name' => '', 'cents' => 100],
+            ['name' => 'Hang tag', 'cents' => 100],
+            ['name' => 'hang TAG', 'cents' => 100],
+            ['name' => 'Carton box', 'carton_cents' => 30000],
+            ['name' => 'Inner carton', 'carton_pieces' => 10],
+            ['name' => 'Thread', 'cents' => -5],
+        ];
+        $input['styles'][1]['accessories'] = array_fill(0, 31, ['name' => 'Label', 'cents' => 1]);
+        $response = $this->send('PUT', "/v1/admin/quotations/{$id}", $input, $token);
+        self::assertSame(422, $response->status());
+        self::assertEqualsCanonicalizing([
+            'styles.0.accessories.0.name', 'styles.0.accessories.2.name', 'styles.0.accessories.3.carton_pieces',
+            'styles.0.accessories.4.carton_cents', 'styles.0.accessories.5.cents', 'styles.1.accessories',
+        ], array_keys($response->decoded()['error']['fields']));
+    }
+
     public function testExpiredAndValidation(): void
     {
         $token = $this->login('sales');

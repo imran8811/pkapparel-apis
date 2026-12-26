@@ -115,6 +115,7 @@ final class PriceDefaults
         if ($sizesError !== null) {
             $errors['sizes'] = $sizesError;
         }
+        $accessories = Quotations::accessories($input['accessories'] ?? null, 'accessories', $errors);
         $validator = Validator::make($input, $rules);
         if (!$validator->passes()) {
             foreach ($validator->errors() as $name => $message) {
@@ -137,7 +138,12 @@ final class PriceDefaults
         foreach (array_keys(Quotations::COSTS) as $key) {
             $values["{$key}_cents"] = (int) ($data["{$key}_cents"] ?? 0);
         }
+        // One by one, as in a quotation; without a list, the accessories are the one amount sent.
+        if ($accessories !== []) {
+            $values['accessories_cents'] = array_sum(array_column($accessories, 'cents'));
+        }
         $values += [
+            'accessories' => $accessories,
             'extra_label' => $text('extra_label'),
             'profit_type' => (string) $data['profit_type'],
             'profit_percent' => $data['profit_type'] === 'percent' ? ($text('profit_percent') ?? '0') : null,

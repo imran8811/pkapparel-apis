@@ -1,7 +1,7 @@
 <?php
 /**
  * A quotation's costing sheet, for staff (never sent to the buyer): how each style's price was made, the styles side
- * by side (six per table) with the fabric, the fabrics of other parts (a polo's collar), every cost, the profit and
+ * by side (six per table) with the fabric, the fabrics of other parts (a polo's collar), every cost, each accessory, the profit and
  * the prices. Costs no style has are left out.
  * A4 landscape, rendered by dompdf: tables for layout, DejaVu Sans.
  * Variables: $quotation (Quotations::present), $company, $contact, $website, $pages, $logo (data URI), $e (escaper).
@@ -42,6 +42,26 @@ $otherFabric = static function (array $style, string $name): ?array {
     return null;
 };
 $allFabrics = static fn (array $style): int => $style['fabric_cost_cents'] + array_sum(array_column($style['other_fabrics'], 'cost_cents'));
+// Accessories one by one (brand label, hang tag, carton box…): one row per item in each table of six styles.
+$itemsOf = static function (array $chunk): array {
+    $items = [];
+    foreach ($chunk as $style) {
+        foreach ($style['accessories'] as $item) {
+            $items[mb_strtolower($item['name'])] ??= $item['name'];
+        }
+    }
+
+    return $items;
+};
+$accessory = static function (array $style, string $name): ?array {
+    foreach ($style['accessories'] as $item) {
+        if (mb_strtolower($item['name']) === $name) {
+            return $item;
+        }
+    }
+
+    return null;
+};
 $hasShipping = $any(static fn (array $s): bool => $s['shipping_cents'] > 0);
 $costs = array_filter(Quotations::COSTS, static fn (string $key): bool => $any(static fn (array $s): bool => $s["{$key}_cents"] > 0), ARRAY_FILTER_USE_KEY);
 $chunks = array_chunk($styles, 6, true);
@@ -87,6 +107,10 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
   .sheet tr.quoted td.k { color: #f09a55; }
   .sheet tr.amount td { font-weight: bold; }
   .sheet { page-break-inside: avoid; }
+  /* Too long for the first page: tighter rows, and it starts there and goes on, instead of leaving that page empty. */
+  .sheet.long { page-break-inside: auto; }
+  .sheet.long td { padding-top: 1px; padding-bottom: 1px; }
+  .sheet.long tr { page-break-inside: avoid; }
   h3 { font-size: 6.8px; letter-spacing: 1.2px; text-transform: uppercase; color: #5c6170; margin: 0 0 4px; }
   .box { border: 1px solid #e3ddd0; padding: 7px 10px; }
 </style>
@@ -129,7 +153,10 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
 <?php foreach ($chunks as $chunk): ?>
   <?php $width = sprintf('%.2F%%', 78 / 6); ?>
   <?php $parts = $partsOf($chunk); ?>
-  <table class="sheet" style="margin-top: 10px;">
+  <?php $items = $itemsOf($chunk); ?>
+  <?php // Listed one by one, the accessories have a section of their own.
+  $chunkCosts = $items !== [] ? array_diff_key($costs, ['accessories' => true]) : $costs; ?>
+  <table class="sheet<?= count($parts) + count($items) + count($chunkCosts) > 12 ? ' long' : '' ?>" style="margin-top: 10px;">
     <thead>
       <tr>
         <th class="k" style="width: 22%;">Per piece</th>
@@ -197,9 +224,9 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
         </tr>
       <?php endif; ?>
 
-      <?php if ($costs !== []): ?>
+      <?php if ($chunkCosts !== []): ?>
         <tr class="section"><td colspan="7">Making and other costs</td></tr>
-        <?php foreach ($costs as $key => $label): ?>
+        <?php foreach ($chunkCosts as $key => $label): ?>
           <tr>
             <td class="k"><?= $e($label) ?></td>
             <?php foreach ($chunk as $style): ?>
@@ -211,6 +238,28 @@ $percentOf = static fn (int $part, int $whole): string => $whole > 0 ? rtrim(rtr
             <?php for ($i = count($chunk); $i < 6; $i++): ?><td></td><?php endfor; ?>
           </tr>
         <?php endforeach; ?>
+      <?php endif; ?>
+
+      <?php if ($items !== []): ?>
+        <tr class="section"><td colspan="7">Accessories</td></tr>
+        <?php foreach ($items as $name => $label): ?>
+          <tr>
+            <td class="k"><?= $e($label) ?></td>
+            <?php foreach ($chunk as $style): ?>
+              <?php $item = $accessory($style, $name); ?>
+              <td>
+                <?= $item !== null && $item['cents'] > 0 ? $e($rupees($item['cents'])) : '—' ?>
+                <?php if ($item !== null && $item['carton_pieces'] !== null): ?><span class="sub"><?= $e(sprintf('%s ÷ %s pcs', $rupees((int) $item['carton_cents']), number_format($item['carton_pieces']))) ?></span><?php endif; ?>
+              </td>
+            <?php endforeach; ?>
+            <?php for ($i = count($chunk); $i < 6; $i++): ?><td></td><?php endfor; ?>
+          </tr>
+        <?php endforeach; ?>
+        <tr>
+          <td class="k"><strong>All accessories</strong></td>
+          <?php foreach ($chunk as $style): ?><td><strong><?= $style['accessories_cents'] > 0 ? $e($rupees($style['accessories_cents'])) : '—' ?></strong></td><?php endforeach; ?>
+          <?php for ($i = count($chunk); $i < 6; $i++): ?><td></td><?php endfor; ?>
+        </tr>
       <?php endif; ?>
 
       <tr class="total">
